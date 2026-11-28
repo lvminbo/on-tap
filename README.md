@@ -1,0 +1,74 @@
+# 轻记 · On Tap
+
+为 Raycast 和 Tinycast 保存常用的文字、链接、图片、表格和 Markdown。按快捷键打开轻记，搜索并复制需要的内容。
+
+[下载安装包](https://github.com/lvminbo/on-tap/releases/latest) · [English](#english)
+
+## 安装前
+
+从 [GitHub Releases](https://github.com/lvminbo/on-tap/releases/latest) 的 **Assets** 下载 `On-Tap-<版本>.zip`，解压。包内有 Raycast 安装脚本和可直接导入的 `Tinycast` 文件夹。轻记面板需要 Apple 芯片 Mac 和 macOS 15 或更新版本，启动器本身也须满足各自的系统要求。
+
+### Raycast
+
+1. 安装并启动 [Raycast](https://www.raycast.com/)。准备 Node.js 22.14 或更新版本，以及 npm 或 pnpm 11。
+2. 双击解压目录中的 `Install Raycast.command`。也可以在该目录打开终端执行 `zsh "./Install Raycast.command"`。
+3. 终端显示 `built extension successfully` 后，在 Raycast 搜索 **轻记**、**搜索轻记** 或 **快速加入选区**。确认能打开面板后，在终端按 `Ctrl+C` 结束开发监听。已安装的命令可以继续使用。
+4. 到 Raycast **设置 → Extensions**，找到 **On Tap · 轻记**，为两个命令分别录入快捷键。
+
+Raycast 的本地安装方式见 [Raycast 开发文档](https://developers.raycast.com/basics/create-your-first-extension)。
+
+### Tinycast
+
+1. 在 [Tinycast](https://tinycast.dev/) 打开 **设置 → Extensions**，启用扩展。
+2. 在 **Install → Add from folder** 中选取解压后的 **Tinycast** 文件夹。该文件夹直接包含 `package.json`、已构建的命令和 `assets`。这一步可独立完成，无需 Node.js。
+3. 打开 Tinycast，搜索 **轻记**、**搜索轻记** 或 **快速加入选区**。在扩展的对应命令设置行分别录入快捷键。
+
+也可以在安装了 Raycast 版后，从 Tinycast 的 **Import from Raycast** 导入轻记。见 [Tinycast 扩展安装说明](https://tinycast.dev/docs/extensions/installing/) 和 [快捷键说明](https://tinycast.dev/docs/reference/hotkeys/)。
+
+两个启动器同时运行时，给它们分配不同的全局快捷键。
+
+## 使用
+
+- **搜索轻记** 按标题、正文和表格字段模糊搜索。方向键切换条目，按回车复制并回到原 App。
+- **快速加入选区** 在浏览器或其他 App 里选中文字，按绑定的快捷键后修改并保存。也可以在面板中从剪贴板填入。
+- **图片** 在快速加入里选择「图片」后，可选取文件或从剪贴板粘贴。
+- **表格** 直接编辑表头和单元格，用「新增行」「新增列」扩充，或导入 CSV、TSV。可以复制单元格、一个范围或整表。设置默认复制列后，搜索到表格记录时可按回车复制该列，例如 User ID。
+- **Markdown** 导入 `.md`，或创建 Markdown 条目，在同一个输入区域实时排版。复制时得到 Markdown 源文本。
+
+面板跟随 macOS 首选语言显示简体中文或英文，并采用启动器的浅色或深色外观。两个启动器共用本地资料。旧版「常用信息库」的内容会继续从 `~/Library/Application Support/Quick Info Library` 读取。备份时复制整个文件夹。
+
+如果 macOS 拦截下载包里的面板，可从源码在本机重新构建，也可以在核对下载来源后按 [Apple 的打开应用说明](https://support.apple.com/zh-cn/102445) 处理。当前 Release 中的面板使用本地代码签名。
+
+## 从源码构建
+
+需要 Xcode Command Line Tools、Node.js 22.14 或更新版本和 pnpm 11。
+
+```sh
+git clone https://github.com/lvminbo/on-tap.git
+cd on-tap
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run build:helper
+pnpm run dev
+```
+
+`pnpm run dev` 会在 Raycast 注册扩展。要构建含两套安装文件的 ZIP，安装依赖后执行 `./scripts/package-release.sh`。产物默认位于 `build/releases/`，其中的 `Tinycast` 文件夹可单独导入。
+
+## English
+
+On Tap saves text, links, images, tables, and Markdown for reuse. Open it with a shortcut, search the library, and press Return to copy. The bundled panel requires an Apple silicon Mac running macOS 15 or later.
+
+### Install in Raycast
+
+1. Download `On-Tap-<version>.zip` from [Releases](https://github.com/lvminbo/on-tap/releases/latest) and extract it.
+2. Start Raycast. With Node.js 22.14+ and npm or pnpm 11 available, run `Install Raycast.command` from the extracted folder.
+3. Search **On Tap**, **Search On Tap**, or **Quick Add Selection** in Raycast. Once the extension builds, press `Ctrl+C` in Terminal to stop the watcher. Assign command hotkeys in **Settings → Extensions**.
+
+See the [Raycast local extension guide](https://developers.raycast.com/basics/create-your-first-extension).
+
+### Install in Tinycast
+
+1. Extract the release ZIP. In Tinycast **Settings → Extensions**, enable extensions.
+2. Go to **Install → Add from folder** and select the bundled **Tinycast** folder. It contains the manifest, built commands, and assets. Tinycast can also import the installed Raycast copy using **Import from Raycast**.
+3. Search **On Tap**, **Search On Tap**, or **Quick Add Selection**. Assign hotkeys on the extension's command rows in Settings.
+
+See the [Tinycast extension guide](https://tinycast.dev/docs/extensions/installing/). On Tap uses one local library for both launchers at `~/Library/Application Support/Quick Info Library`, including data saved by earlier versions. The panel follows the macOS preferred language and the launcher's appearance.

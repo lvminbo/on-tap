@@ -1,0 +1,64 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "quick-info-library",
+  "version": "1.3.0",
+  "title": "On Tap · 轻记",
+  "description": "Save text, links, images, tables, and Markdown. Search and copy what you reuse with a shortcut.",
+  "icon": "icon.png",
+  "author": "quick-info-local",
+  "platforms": [
+    "macOS"
+  ],
+  "categories": [
+    "Productivity"
+  ],
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "search",
+      "title": "Search On Tap · 搜索轻记",
+      "subtitle": "On Tap",
+      "description": "Open the library and search titles, content, and table fields.",
+      "mode": "no-view",
+      "keywords": [
+        "library",
+        "search",
+        "clipboard",
+        "轻记",
+        "搜索",
+        "资料"
+      ]
+    },
+    {
+      "name": "quick-add",
+      "title": "Quick Add Selection · 快速加入选区",
+      "subtitle": "On Tap",
+      "description": "Capture the current selection and edit it before saving.",
+      "mode": "no-view",
+      "keywords": [
+        "add",
+        "capture",
+        "selection",
+        "快速加入",
+        "选区",
+        "收藏",
+        "轻记"
+      ]
+    }
+  ],
+  "scripts": {
+    "build": "ray build",
+    "build:helper": "./scripts/build-helper.sh",
+    "dev": "ray develop",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@raycast/api": "2.14.0",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.5",
+    "@types/react": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

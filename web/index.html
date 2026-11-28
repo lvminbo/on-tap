@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src qil-image: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>On Tap</title>
+  <link rel="stylesheet" href="app.css">
+  <script defer src="vendor/markdown-it.js"></script>
+  <script defer src="vendor/editor.js"></script>
+  <script defer src="vendor/fuse.js"></script>
+  <script defer src="vendor/icons.js"></script>
+  <script defer src="strings.js"></script>
+  <script defer src="models.js"></script>
+  <script defer src="table-editor.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body id="quick-info-library">
+  <div class="qil-window">
+    <main class="qil-workspace">
+      <header class="qil-toolbar">
+        <div class="qil-search">
+          <label>
+            <span data-icon="search" aria-hidden="true"></span>
+            <input type="search" data-search data-i18n-placeholder="search" data-i18n-label="search" autocomplete="off" spellcheck="false">
+          </label>
+          <button class="qil-button qil-icon-button" type="button" data-action="clear-search" data-clear-search data-i18n-label="clearSearch" data-i18n-title="clearSearch" hidden>
+            <span data-icon="x" aria-hidden="true"></span>
+          </button>
+        </div>
+        <button class="qil-button qil-accent" type="button" data-action="new"><span data-icon="plus" aria-hidden="true"></span><span data-i18n="add"></span></button>
+      </header>
+      <span class="qil-result-status" data-search-status role="status"></span>
+      <div class="qil-content">
+        <nav class="qil-sidebar" data-i18n-label="items">
+          <div class="qil-list" data-list></div>
+        </nav>
+        <section class="qil-preview" data-preview data-i18n-label="preview"></section>
+      </div>
+      <footer class="qil-footer">
+        <div class="qil-feedback">
+          <div class="qil-hints" data-hints><kbd>↑</kbd><kbd>↓</kbd><span data-i18n="navigate"></span></div>
+          <div data-status role="status" hidden></div>
+        </div>
+        <button class="qil-button qil-accent" type="button" data-action="copy-current" data-copy hidden>
+          <span data-icon="copy" aria-hidden="true"></span><span data-copy-label></span><kbd>↵</kbd>
+        </button>
+      </footer>
+    </main>
+    <section class="qil-editor" data-editor role="dialog" aria-modal="true" aria-labelledby="qil-editor-title" hidden>
+      <header class="qil-editor-header">
+        <h2 id="qil-editor-title"></h2>
+        <div class="qil-input-actions">
+          <button class="qil-button qil-quiet" type="button" data-action="read-clipboard" data-i18n="fromClipboard"></button>
+          <button class="qil-button qil-quiet" type="button" data-action="pick-file" data-i18n="importFile"></button>
+        </div>
+        <button class="qil-button qil-icon-button" type="button" data-action="cancel" data-i18n-label="close" data-i18n-title="close"><span data-icon="x" aria-hidden="true"></span></button>
+      </header>
+      <form data-form>
+        <div class="qil-fields">
+          <div class="qil-field-pair qil-identity">
+            <label class="qil-field"><span data-i18n="name"></span><input name="title" autocomplete="off" maxlength="200"></label>
+            <label class="qil-field"><span data-i18n="type"></span><select name="type">
+              <option value="text" data-i18n="text"></option>
+              <option value="link" data-i18n="link"></option>
+              <option value="image" data-i18n="image"></option>
+              <option value="table" data-i18n="table"></option>
+              <option value="markdown" data-i18n="markdown"></option>
+            </select></label>
+          </div>
+          <label class="qil-field" data-plain-field><span data-content-label></span><textarea name="body" rows="3" spellcheck="false"></textarea></label>
+          <div class="qil-field" data-markdown-field hidden>
+            <div id="qil-markdown-label" data-i18n="body"></div>
+            <div class="qil-rich-editor" data-markdown-editor></div>
+          </div>
+          <section class="qil-field" data-image-field aria-labelledby="qil-image-label" hidden>
+            <div id="qil-image-label" data-i18n="image"></div>
+            <div class="qil-image-picker">
+              <div class="qil-image-actions">
+                <button class="qil-button qil-secondary" type="button" data-action="pick-image" data-i18n="chooseImage"></button>
+                <span class="qil-subtle" data-image-note></span>
+              </div>
+              <img data-draft-image alt="" hidden>
+            </div>
+          </section>
+          <div class="qil-field" data-table-field hidden>
+            <div class="qil-sheet-header">
+              <span id="qil-table-label" data-i18n="tableContent"></span>
+              <div class="qil-sheet-actions">
+                <button class="qil-button qil-accent" type="button" data-add-row><span data-icon="plus" aria-hidden="true"></span><span data-i18n="addRow"></span></button>
+                <button class="qil-button qil-accent" type="button" data-add-column><span data-icon="plus" aria-hidden="true"></span><span data-i18n="addColumn"></span></button>
+              </div>
+            </div>
+            <div class="qil-sheet-scroll" data-sheet-scroll><table class="qil-sheet" data-sheet aria-labelledby="qil-table-label"></table></div>
+            <div class="qil-sheet-pagination" data-sheet-pagination hidden>
+              <button class="qil-button qil-quiet" type="button" data-previous-page data-i18n="previousRows"></button>
+              <small data-sheet-page></small>
+              <button class="qil-button qil-quiet" type="button" data-next-page data-i18n="nextRows"></button>
+            </div>
+            <label class="qil-field qil-table-default"><span data-i18n="defaultColumn"></span><select name="copyColumn"></select></label>
+          </div>
+          <label class="qil-field"><span data-i18n="tags"></span> <small data-i18n="optional"></small><input name="tags" autocomplete="off" data-i18n-placeholder="tagExample"></label>
+          <p class="qil-error" data-error role="alert" hidden></p>
+        </div>
+        <footer class="qil-editor-footer">
+          <button class="qil-button qil-quiet" type="button" data-action="cancel" data-i18n="cancel"></button>
+          <button class="qil-button qil-accent" type="button" data-action="save"><span data-i18n="save"></span><kbd>⌘↵</kbd></button>
+        </footer>
+      </form>
+    </section>
+  </div>
+</body>
+</html>

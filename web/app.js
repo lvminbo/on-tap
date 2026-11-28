@@ -1,0 +1,517 @@
+(() => {
+  const root = document.getElementById('quick-info-library');
+  const find = (selector) => root.querySelector(selector);
+  const search = find('[data-search]');
+  const clearSearch = find('[data-clear-search]');
+  const list = find('[data-list]');
+  const contentPane = find('.qil-content');
+  const preview = find('[data-preview]');
+  const status = find('[data-status]');
+  const copyButton = find('[data-copy]');
+  const editor = find('[data-editor]');
+  const workspace = find('.qil-workspace');
+  const form = find('[data-form]');
+  const fields = form.elements;
+  const markdownMount = find('[data-markdown-editor]');
+  const imagePreview = find('[data-draft-image]');
+  const { escapeHTML: esc, parseTable, tablePayload, librarySearch, isWebURL } = globalThis.quickInfoModels;
+  const tableField = find('[data-table-field]');
+  const tableEditor = globalThis.createQuickInfoTableEditor(tableField, t, editorError);
+  const markdown = new globalThis.markdownit({ html: false });
+  const typeIcon = { text: 'align-left', link: 'link-2', image: 'image', table: 'table-2', row: 'table-2', markdown: 'file-text' };
+  const icons = globalThis.quickInfoIcons;
+  let locale = 'en';
+  let entries = [];
+  let searchEntries = () => [];
+  let matches = [];
+  let selectedId;
+  let draft = null;
+  let richEditor = null;
+  let richChanged = false;
+  let range = null;
+  let rowLimit = 80;
+  let capture = false;
+
+  function t(key, ...args) {
+    const value = globalThis.quickInfoStrings[locale][key] ?? globalThis.quickInfoStrings.en[key] ?? globalThis.quickInfoStrings[locale].invalidRequest;
+    return typeof value === 'function' ? value(...args) : value;
+  }
+
+  function localize(next) {
+    locale = next === 'zh' ? 'zh' : 'en';
+    document.documentElement.lang = locale === 'zh' ? 'zh-Hans' : 'en';
+    document.title = t('windowTitle');
+    for (const [attribute, target] of [
+      ['data-i18n', null], ['data-i18n-placeholder', 'placeholder'],
+      ['data-i18n-label', 'aria-label'], ['data-i18n-title', 'title'],
+    ]) {
+      root.querySelectorAll('[' + attribute + ']').forEach((element) => {
+        const value = t(element.getAttribute(attribute));
+        if (target) element.setAttribute(target, value);
+        else element.textContent = value;
+      });
+    }
+  }
+
+  async function native(action, payload = {}) {
+    const reply = await window.webkit.messageHandlers.quickInfo.postMessage({ action, ...payload });
+    if (!reply.ok) throw new Error(reply.error);
+    return reply.value;
+  }
+
+  function paintIcons() {
+    root.querySelectorAll('[data-icon]:empty').forEach((target) => {
+      const icon = icons[target.dataset.icon];
+      if (icon) target.innerHTML = icon;
+    });
+  }
+
+  function icon(name) {
+    return '<span data-icon="' + name + '" aria-hidden="true"></span>';
+  }
+
+  function statusText(value) {
+    status.textContent = value;
+    status.hidden = !value;
+    find('[data-hints]').hidden = Boolean(value);
+  }
+
+  function editorError(value = '') {
+    const element = find('[data-error]');
+    element.hidden = !value;
+    element.textContent = value;
+  }
+
+  function report(error) {
+    const message = t(error?.message || 'invalidRequest');
+    if (draft) editorError(message);
+    else statusText(message);
+  }
+
+  function plainMarkdown(source) {
+    const template = document.createElement('template');
+    template.innerHTML = markdown.render(source);
+    return template.content.textContent;
+  }
+
+  function updateEntries(next) {
+    entries = next;
+    searchEntries = librarySearch(entries, plainMarkdown, t);
+    renderSearch();
+  }
+
+  function selected() {
+    return matches.find((item) => item.id === selectedId);
+  }
+
+  function select(id) {
+    if (selectedId !== id) {
+      range = null;
+      rowLimit = 80;
+    }
+    selectedId = id;
+    statusText('');
+    list.querySelectorAll('[data-entry]').forEach((button) =>
+      button.setAttribute('aria-current', String(button.dataset.entry === id)));
+    renderPreview();
+  }
+
+  function renderSearch(reset = false) {
+    clearSearch.hidden = !search.value;
+    matches = searchEntries(search.value);
+    if (reset || !selected()) {
+      selectedId = matches[0]?.id;
+      range = null;
+      rowLimit = 80;
+    }
+    find('[data-search-status]').textContent = search.value.trim() ? t('resultCount', matches.length) : '';
+    list.innerHTML = matches.map((item) => {
+      const description = item.type === 'row' ? item.tableEntry.title : t(item.type);
+      return '<button class="qil-list-item" type="button" data-entry="' + esc(item.id) +
+        '" aria-current="' + (selectedId === item.id) + '" aria-label="' + esc(item.title + ' · ' + description) +
+        '" title="' + esc(description) + '"><span class="qil-item-icon">' + icon(typeIcon[item.type]) +
+        '</span><span class="qil-item-name">' + esc(item.title) + '</span>' +
+        (item.pinned ? '<span data-pin-mark>' + icon('pin') + '</span>' : '') + '</button>';
+    }).join('');
+    renderPreview();
+  }
+
+  function button(action, label, glyph = '') {
+    return '<button class="qil-button qil-secondary" type="button" data-action="' + action + '">' +
+      (glyph ? icon(glyph) : '') + esc(label) + '</button>';
+  }
+
+  function tableView(item) {
+    const table = item.table;
+    const hdr = table.headers.map((value, column) => '<th scope="col">' + (range
+      ? '<label><input type="checkbox" data-column-check="' + column + '" aria-label="' + esc(t('selectColumn', value)) + '"' +
+        (range.columns.has(column) ? ' checked' : '') + '>' + esc(value) + '</label>'
+      : esc(value)) + '</th>').join('');
+    const rows = table.rows.slice(0, rowLimit).map((row, index) => '<tr>' + (range
+      ? '<td class="qil-row-check"><input type="checkbox" aria-label="' + esc(t('selectRow', index + 1)) +
+        '" data-row-check="' + index + '"' + (range.rows.has(index) ? ' checked' : '') + '></td>'
+      : '') + row.map((value, column) => '<td><button type="button" data-cell="' + index + ':' + column +
+        '" class="' + (column === table.copyColumn ? 'qil-cell-code' : '') + '" aria-label="' +
+        esc(t('copyColumn', table.headers[column]) + ' ' + value) + '">' + esc(value) + '</button></td>').join('') + '</tr>').join('');
+    return '<div class="qil-grid-scroll" style="--qil-table-width:' + (table.headers.length > 4 ? table.headers.length * 79 : 0) +
+      'px"><table class="qil-table"><thead><tr>' + (range ? '<th class="qil-row-check" scope="col"></th>' : '') +
+      hdr + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      (table.rows.length > rowLimit ? button('more-rows', t('tableMore')) : '') +
+      (range ? '' : '<p class="qil-subtle">' + esc(t('cellHint')) + '</p>');
+  }
+
+  function renderPreview() {
+    const item = selected();
+    contentPane.classList.toggle('qil-has-results', Boolean(item));
+    copyButton.hidden = !item;
+    copyButton.disabled = Boolean(range && (!range.columns.size || !range.rows.size));
+    if (!item) {
+      preview.innerHTML = '<div class="qil-empty-panel"><span class="qil-empty-icon">' +
+        icon(entries.length ? 'search' : 'clipboard-plus') + '</span><h3>' +
+        esc(t(entries.length ? 'noResults' : 'emptyTitle')) + '</h3>' +
+        (entries.length ? '' : '<p class="qil-subtle">' + esc(t('emptyBody')) + '</p>') + '</div>';
+      paintIcons();
+      return;
+    }
+    let label;
+    let actions = '';
+    let content;
+    if (item.type === 'row') {
+      const table = item.tableEntry.table;
+      label = t('copyColumn', table.headers[table.copyColumn]);
+      actions = '<span class="qil-subtle">' + esc(item.tableEntry.title) + '</span>' + button('edit', t('editTable'), 'pencil');
+      content = '<div class="qil-record">' + item.values.map((value, column) =>
+        '<div class="qil-field-value"><div><small>' + esc(table.headers[column]) +
+        '</small>' + (column === table.copyColumn ? '<code>' + esc(value) + '</code>' : '<span>' + esc(value) + '</span>') +
+        '</div><button type="button" class="qil-button qil-quiet" data-field="' + column + '">' + esc(t('copy')) + '</button></div>').join('') + '</div>';
+    } else {
+      actions = button('edit', t(editLabel(item.type)), 'pencil');
+      if (item.type === 'link') actions += button('open-link', t('openLink'), 'external-link');
+      if (item.type === 'table') actions += button('range', t(range ? 'endRange' : 'selectRange'));
+      actions += '<details class="qil-menu"><summary class="qil-button qil-icon-button" aria-label="' + esc(t('more')) +
+        '">' + icon('ellipsis') + '</summary><div>' +
+        button('pin', t(item.pinned ? 'unpin' : 'pin'), 'pin') + button('delete', t('delete')) + '</div></details>';
+      label = t({ text: 'copyText', link: 'copyLink', image: 'copyImage', markdown: 'copyMarkdown', table: range ? 'copyRange' : 'copyTable' }[item.type]);
+      if (item.type === 'image') content = '<img class="qil-saved-image" src="' + imageURL(item.image) + '" alt="' + esc(item.title) + '">';
+      else if (item.type === 'table') content = tableView(item);
+      else if (item.type === 'markdown') content = '<div class="qil-prose qil-markdown">' + markdown.render(item.body) + '</div>';
+      else if (item.type === 'link') content = '<p class="qil-link-value">' + esc(item.body) + '</p>';
+      else content = '<div class="qil-prose"><p data-plain>' + esc(item.body) + '</p></div>';
+    }
+    find('[data-copy-label]').textContent = label;
+    preview.innerHTML = '<div class="qil-preview-top"><h3>' + esc(item.title) + '</h3><div class="qil-preview-actions">' +
+      actions + '</div></div>' + content;
+    paintIcons();
+  }
+
+  function imageURL(id) {
+    return 'qil-image://library/' + encodeURIComponent(id ?? '');
+  }
+
+  async function copyValue(payload, caption, close = false) {
+    await native('copy', { ...payload, close });
+    statusText(t('copied', caption));
+  }
+
+  async function copyCurrent() {
+    const item = selected();
+    if (!item || copyButton.disabled) return;
+    if (item.type === 'row') return copyValue({ text: item.values[item.tableEntry.table.copyColumn] }, item.title, true);
+    if (item.type === 'image') return copyValue({ image: item.image }, item.title, true);
+    if (item.type !== 'table') return copyValue({ text: item.body }, item.title, true);
+    const { headers, rows } = item.table;
+    const columns = headers.map((_, index) => index).filter((index) => !range || range.columns.has(index));
+    const selectedRows = rows.filter((_, index) => !range || range.rows.has(index));
+    return copyValue(tablePayload(columns.map((index) => headers[index]),
+      selectedRows.map((cells) => columns.map((index) => cells[index]))), item.title, true);
+  }
+
+  function sourceText() {
+    return richEditor && richChanged ? richEditor.getMarkdown() : fields.body.value;
+  }
+
+  function destroyRichEditor() {
+    richEditor?.destroy();
+    richEditor = null;
+  }
+
+  function editLabel(type) {
+    return type === 'markdown' ? 'editMarkdown' : type === 'table' ? 'editTable' : 'edit';
+  }
+
+  function updateEditor() {
+    const type = fields.type.value;
+    find('[data-plain-field]').hidden = !['text', 'link'].includes(type);
+    find('[data-content-label]').textContent = t(type === 'link' ? 'url' : 'body');
+    find('[data-markdown-field]').hidden = type !== 'markdown';
+    find('[data-image-field]').hidden = type !== 'image';
+    tableField.hidden = type !== 'table';
+    if (type === 'markdown' && !richEditor) {
+      richChanged = false;
+      richEditor = globalThis.createInlineMarkdownEditor({
+        element: markdownMount, content: fields.body.value,
+        renderMarkdown: (text) => markdown.render(text),
+        onUpdate: () => { richChanged = true; },
+      });
+      richEditor.view.dom.setAttribute('aria-labelledby', 'qil-markdown-label');
+    } else if (type !== 'markdown' && richEditor) {
+      fields.body.value = sourceText();
+      destroyRichEditor();
+    }
+    imagePreview.hidden = !draft?.image;
+    if (draft?.image) imagePreview.src = imageURL(draft.image.id);
+    else imagePreview.removeAttribute('src');
+    imagePreview.alt = draft?.image?.name ?? '';
+    find('[data-image-note]').textContent = draft?.image?.name || t('pasteImage');
+  }
+
+  function firstLine(text) {
+    return text.split(/\r?\n/).find((line) => line.trim())?.trim().slice(0, 70) || '';
+  }
+
+  function beginEdit(item = null, selection = '', tableRow = -1) {
+    destroyRichEditor();
+    draft = {
+      entry: item,
+      image: item?.image ? { id: item.image, name: item.title } : null,
+    };
+    const type = item?.type ?? (isWebURL(selection.trim()) ? 'link' : 'text');
+    fields.type.value = type;
+    fields.title.value = item?.title ?? firstLine(selection);
+    fields.body.value = item?.body ?? selection;
+    tableEditor.load(item?.table);
+    fields.tags.value = item?.tags ?? '';
+    find('#qil-editor-title').textContent = t(item ? editLabel(item.type) : 'add');
+    workspace.hidden = true;
+    editor.hidden = false;
+    editorError();
+    updateEditor();
+    focusContent(tableRow);
+  }
+
+  function focusContent(tableRow = -1) {
+    if (richEditor) richEditor.view.focus();
+    else if (fields.type.value === 'table') tableEditor.focus(tableRow);
+    else if (fields.type.value === 'image') fields.title.focus();
+    else if (fields.body.value) fields.body.focus();
+    else fields.title.focus();
+  }
+
+  async function discardImage(image) {
+    if (image?.temporary) await native('discardImage', { id: image.id });
+  }
+
+  async function closeEditor() {
+    if (!draft) return;
+    const old = draft;
+    draft = null;
+    destroyRichEditor();
+    editor.hidden = true;
+    workspace.hidden = false;
+    search.focus();
+    await discardImage(old.image);
+  }
+
+  async function applyImport(imported, preserveType = false) {
+    if (!imported) return;
+    if (!draft) {
+      await discardImage(imported.image && { ...imported.image, temporary: true });
+      return;
+    }
+    const fallback = fields.type.value;
+    const type = preserveType && !imported.image && ['table', 'markdown'].includes(fallback) ? fallback : imported.type;
+    const content = imported.body ?? '';
+    const table = type === 'table' ? parseTable(content) : null;
+    if (imported.image) {
+      await discardImage(draft.image);
+      draft.image = { ...imported.image, temporary: true };
+    }
+    destroyRichEditor();
+    fields.type.value = type;
+    if (!fields.title.value.trim()) fields.title.value = imported.title || firstLine(content);
+    if (table) tableEditor.load(table);
+    else if (type !== 'image') fields.body.value = content;
+    updateEditor();
+    editorError();
+    focusContent();
+  }
+
+  async function save() {
+    if (!draft || form.inert) return;
+    const savingDraft = draft;
+    const title = fields.title.value.trim();
+    if (!title) return editorError(t('titleRequired'));
+    const type = fields.type.value;
+    const body = type === 'markdown' ? sourceText() : ['text', 'link'].includes(type) ? fields.body.value.trim() : '';
+    if (['markdown', 'text', 'link'].includes(type) && !body.trim()) return editorError(t('bodyRequired'));
+    if (type === 'link' && !isWebURL(body)) return editorError(t('invalidLink'));
+    if (type === 'image' && !draft.image) return editorError(t('imageMissing'));
+    const entry = {
+      id: draft.entry?.id ?? crypto.randomUUID(),
+      type, title, body, tags: fields.tags.value.trim(),
+      pinned: draft.entry?.pinned ?? false, updatedAt: 0,
+    };
+    if (type === 'table') entry.table = tableEditor.value();
+    if (type === 'image') entry.image = draft.image.id;
+    form.inert = true;
+    try {
+      const next = await native('save', { entry });
+      if (type === 'image') savingDraft.image = null;
+      if (draft !== savingDraft) return updateEntries(next);
+      search.value = '';
+      selectedId = entry.id.toUpperCase();
+      range = null;
+      rowLimit = 80;
+      updateEntries(next);
+      await closeEditor();
+      if (capture) await native('close');
+      else statusText(t('saved', title));
+    } finally {
+      form.inert = false;
+    }
+  }
+
+  const actions = {
+    'clear-search': () => {
+      search.value = '';
+      updateQuery();
+      search.focus();
+    },
+    new: () => { capture = false; beginEdit(); },
+    edit: () => {
+      capture = false;
+      const item = selected();
+      if (item.type === 'row') beginEdit(item.tableEntry, '', item.rowIndex);
+      else beginEdit(item);
+    },
+    cancel: async () => { if (!form.inert) { await closeEditor(); if (capture) await native('close'); } },
+    save,
+    'copy-current': copyCurrent,
+    'pick-file': async () => applyImport(await native('pick')),
+    'pick-image': async () => applyImport(await native('pick', { imageOnly: true })),
+    'read-clipboard': async () => {
+      const imported = await native('paste');
+      if (!imported) return editorError(t('noClipboard'));
+      await applyImport(imported, true);
+    },
+    'open-link': () => native('open', { url: selected().body }),
+    'more-rows': () => { rowLimit += 80; renderPreview(); },
+    range: () => {
+      const table = selected().table;
+      range = range ? null : {
+        rows: new Set(table.rows.map((_, index) => index)),
+        columns: new Set(table.headers.map((_, index) => index)),
+      };
+      renderPreview();
+    },
+    pin: async () => { const item = selected(); updateEntries(await native('pin', { id: item.id, pinned: !item.pinned })); },
+    delete: async () => {
+      const item = selected();
+      if (await native('confirmDelete', { title: item.title })) {
+        updateEntries(await native('delete', { id: item.id }));
+        statusText(t('removed'));
+      }
+    },
+  };
+
+  root.addEventListener('click', (event) => {
+    const target = event.target;
+    const action = target.closest('[data-action]')?.dataset.action;
+    const entry = target.closest('[data-entry]');
+    const cell = target.closest('[data-cell]');
+    const field = target.closest('[data-field]');
+    if (entry) select(entry.dataset.entry);
+    if (cell) {
+      const [row, column] = cell.dataset.cell.split(':').map(Number);
+      const item = selected();
+      copyValue({ text: item.table.rows[row][column] }, item.table.headers[column]).catch(report);
+    }
+    if (field) {
+      const index = Number(field.dataset.field);
+      const item = selected();
+      copyValue({ text: item.values[index] }, item.tableEntry.table.headers[index]).catch(report);
+    }
+    if (action && actions[action]) Promise.resolve().then(actions[action]).catch(report);
+  });
+
+  root.addEventListener('change', (event) => {
+    const input = event.target;
+    if (!range || !('rowCheck' in input.dataset || 'columnCheck' in input.dataset)) return;
+    const [set, value] = 'rowCheck' in input.dataset
+      ? [range.rows, Number(input.dataset.rowCheck)] : [range.columns, Number(input.dataset.columnCheck)];
+    if (input.checked) set.add(value);
+    else set.delete(value);
+    copyButton.disabled = !range.columns.size || !range.rows.size;
+  });
+
+  function updateQuery() {
+    statusText('');
+    renderSearch(true);
+  }
+
+  search.addEventListener('input', updateQuery);
+  fields.type.addEventListener('change', () => {
+    updateEditor();
+    editorError();
+    if (fields.type.value === 'table') tableEditor.focus();
+  });
+  form.addEventListener('submit', (event) => { event.preventDefault(); save().catch(report); });
+  form.addEventListener('paste', (event) => {
+    if (event.target.closest('[data-sheet]') && event.clipboardData?.types.includes('text/plain')) return;
+    if (!draft || fields.type.value === 'markdown' ||
+        !Array.from(event.clipboardData?.items ?? []).some((item) => item.type.startsWith('image/'))) return;
+    event.preventDefault();
+    actions['read-clipboard']().catch(report);
+  }, { capture: true });
+
+  root.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      (draft ? actions.cancel() : native('close')).catch(report);
+    } else if (draft && event.metaKey && event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      save().catch(report);
+    } else if (!draft && event.target === search && matches.length) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const index = matches.findIndex((entry) => entry.id === selectedId);
+        const next = index + (event.key === 'ArrowDown' ? 1 : -1);
+        select(matches[(next + matches.length) % matches.length].id);
+        list.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        copyCurrent().catch(report);
+      }
+    }
+  }, { capture: true });
+
+  window.quickInfoReceive = async (request) => {
+    try {
+      localize(request.language);
+      await closeEditor();
+      statusText('');
+      search.value = '';
+      range = null;
+      rowLimit = 80;
+      capture = request.mode === 'add';
+      updateEntries(await native('load'));
+      if (capture) {
+        beginEdit(null, request.text ?? '');
+        if (request.imported) await applyImport(request.imported);
+        if (request.importError) editorError(t(request.importError));
+      } else {
+        search.focus();
+      }
+    } catch (error) { report(error); }
+  };
+
+  localize('en');
+  paintIcons();
+  new ResizeObserver(() => {
+    const height = Math.ceil(root.querySelector('.qil-window').getBoundingClientRect().height);
+    if (height) native('resize', { height }).catch(() => {});
+  }).observe(root.querySelector('.qil-window'));
+})();
