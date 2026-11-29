@@ -21,5 +21,10 @@ for size in 16 32 128 256 512; do
 done
 iconutil --convert icns build-support/AppIcon.iconset --output "$resources/AppIcon.icns"
 swiftc -O -target arm64-apple-macosx15.0 macos/Library.swift macos/main.swift -o "$exe"
-codesign --force --sign - "$app"
+identity="${ON_TAP_SIGN_IDENTITY:--}"
+if [[ "$identity" == "-" ]]; then
+  codesign --force --sign - "$app"
+else
+  codesign --force --timestamp --options runtime --sign "$identity" "$app"
+fi
 codesign --verify --strict "$app"

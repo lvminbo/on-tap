@@ -37,7 +37,7 @@ Raycast 的本地安装方式见 [Raycast 开发文档](https://developers.rayca
 
 面板跟随 macOS 首选语言显示简体中文或英文，并采用启动器的浅色或深色外观。两个启动器共用本地资料。旧版「常用信息库」的内容会继续从 `~/Library/Application Support/Quick Info Library` 读取。备份时复制整个文件夹。
 
-如果 macOS 拦截下载包里的面板，可从源码在本机重新构建，也可以在核对下载来源后按 [Apple 的打开应用说明](https://support.apple.com/zh-cn/102445) 处理。当前 Release 中的面板使用本地代码签名。
+如果 macOS 提示无法验证「轻记.app」，可从源码在本机重新构建。Tinycast 可以用 **Add from folder** 再次导入新构建的 `Tinycast` 文件夹来更新扩展。确认旧版下载来源可信时，也可参考 [Apple 的打开应用说明](https://support.apple.com/zh-cn/102445)。v1.3.1 及之前的面板使用临时签名。
 
 ## 从源码构建
 
@@ -52,6 +52,16 @@ pnpm run dev
 ```
 
 `pnpm run dev` 会在 Raycast 注册扩展。要构建含两套安装文件的 ZIP，安装依赖后执行 `./scripts/package-release.sh`。产物默认位于 `build/releases/`，其中的 `Tinycast` 文件夹可单独导入。
+
+### 发布签名与公证
+
+面向其他 Mac 发布时，使用 Developer ID Application 签名，并通过已保存的 Apple 钥匙串公证配置提交应用。
+
+```sh
+ON_TAP_SIGN_IDENTITY="Developer ID Application: …" ON_TAP_NOTARY_PROFILE="your-keychain-profile" ./scripts/package-release.sh
+```
+
+脚本会在两个安装目录中各放一份带公证票据的应用。公证配置的创建方式见 [Apple Developer 公证文档](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow/)。
 
 ## English
 
@@ -72,3 +82,5 @@ See the [Raycast local extension guide](https://developers.raycast.com/basics/cr
 3. Search **On Tap**, **Search On Tap**, or **Quick Add Selection**. Assign hotkeys on the extension's command rows in Settings.
 
 See the [Tinycast extension guide](https://tinycast.dev/docs/extensions/installing/). On Tap uses one local library for both launchers at `~/Library/Application Support/Quick Info Library`, including data saved by earlier versions. The panel follows the macOS preferred language and the launcher's appearance.
+
+The panel shipped in v1.3.1 and earlier uses an ad hoc signature. If macOS cannot verify it, build a copy locally and import its `Tinycast` folder again. Apple also documents how to handle the warning for a download you trust. [Apple Support](https://support.apple.com/en-us/102445)
