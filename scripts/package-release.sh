@@ -23,7 +23,7 @@ app="assets/On Tap.app"
 
 pnpm run build:helper
 if [[ -n "$notary_profile" ]]; then
-  submission="$temporary/On-Tap-notarization.zip"
+  submission="$temporary/$package-notarization.zip"
   result="$temporary/notary-result.json"
   ditto -c -k --keepParent "$app" "$submission"
   xcrun notarytool submit "$submission" --keychain-profile "$notary_profile" --wait --output-format json > "$result"

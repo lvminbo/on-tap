@@ -37,7 +37,7 @@ Raycast 的本地安装方式见 [Raycast 开发文档](https://developers.rayca
 
 面板跟随 macOS 首选语言显示简体中文或英文，并采用启动器的浅色或深色外观。两个启动器共用本地资料。旧版「常用信息库」的内容会继续从 `~/Library/Application Support/Quick Info Library` 读取。备份时复制整个文件夹。
 
-如果 macOS 提示无法验证「轻记.app」，可从源码在本机重新构建。Tinycast 可以用 **Add from folder** 再次导入新构建的 `Tinycast` 文件夹来更新扩展。确认旧版下载来源可信时，也可参考 [Apple 的打开应用说明](https://support.apple.com/zh-cn/102445)。v1.3.1 及之前的面板使用临时签名。
+从 v1.3.2 起，GitHub 安装包里的「轻记.app」使用 Developer ID 签名和 Apple 公证。如果旧版弹出验证提示，请下载新版。Tinycast 可以用 **Add from folder** 重新导入新版的 `Tinycast` 文件夹。此前保存的资料会继续使用。
 
 ## 从源码构建
 
@@ -83,4 +83,4 @@ See the [Raycast local extension guide](https://developers.raycast.com/basics/cr
 
 See the [Tinycast extension guide](https://tinycast.dev/docs/extensions/installing/). On Tap uses one local library for both launchers at `~/Library/Application Support/Quick Info Library`, including data saved by earlier versions. The panel follows the macOS preferred language and the launcher's appearance.
 
-The panel shipped in v1.3.1 and earlier uses an ad hoc signature. If macOS cannot verify it, build a copy locally and import its `Tinycast` folder again. Apple also documents how to handle the warning for a download you trust. [Apple Support](https://support.apple.com/en-us/102445)
+GitHub releases from v1.3.2 ship a Developer ID-signed and Apple-notarized panel. If a previous build triggered a verification warning, download the new release and import its `Tinycast` folder again.
