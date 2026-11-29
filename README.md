@@ -10,8 +10,8 @@
 
 ### Raycast
 
-1. 安装并启动 [Raycast](https://www.raycast.com/)。准备 Node.js 22.14 或更新版本，以及 npm 或 pnpm 11。
-2. 双击解压目录中的 `Install Raycast.command`。也可以在该目录打开终端执行 `zsh "./Install Raycast.command"`。
+1. 安装并启动 [Raycast](https://www.raycast.com/)，保持网络连接。
+2. 双击解压目录中的 `Install Raycast.command`。也可以在该目录打开终端执行 `zsh "./Install Raycast.command"`。安装器确认 Raycast 可用后，会使用当前终端里的 Node.js 22.14 或更新版本和 npm 或 pnpm。缺少运行环境时，它会从 [Node.js 官网](https://nodejs.org/) 下载并校验临时运行时，安装结束后自动清理。
 3. 终端显示 `built extension successfully` 后，在 Raycast 搜索 **轻记**、**搜索轻记** 或 **快速加入选区**。确认能打开面板后，在终端按 `Ctrl+C` 结束开发监听。已安装的命令可以继续使用。
 4. 到 Raycast **设置 → Extensions**，找到 **On Tap · 轻记**，为两个命令分别录入快捷键。
 
@@ -60,7 +60,7 @@ On Tap saves text, links, images, tables, and Markdown for reuse. Open it with a
 ### Install in Raycast
 
 1. Download `On-Tap-<version>.zip` from [Releases](https://github.com/lvminbo/on-tap/releases/latest) and extract it.
-2. Start Raycast. With Node.js 22.14+ and npm or pnpm 11 available, run `Install Raycast.command` from the extracted folder.
+2. Start Raycast and run `Install Raycast.command` from the extracted folder. The installer needs a network connection. It uses Node.js 22.14+ and npm or pnpm when available. Otherwise, it downloads and verifies an official temporary Node.js runtime and removes it when setup ends.
 3. Search **On Tap**, **Search On Tap**, or **Quick Add Selection** in Raycast. Once the extension builds, press `Ctrl+C` in Terminal to stop the watcher. Assign command hotkeys in **Settings → Extensions**.
 
 See the [Raycast local extension guide](https://developers.raycast.com/basics/create-your-first-extension).
