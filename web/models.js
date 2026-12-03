@@ -105,7 +105,7 @@
         item,
         title: normalized(item.title),
         content: normalized([item.body, item.type === 'markdown' ? toPlainMarkdown(item.body) : '',
-          item.tags, typeLabel(item.type), ...(item.values ?? item.table?.headers ?? [])].filter(Boolean).join(' ')),
+          typeLabel(item.type), ...(item.values ?? item.table?.headers ?? [])].filter(Boolean).join(' ')),
       }));
     const fuse = new globalThis.QuickInfoFuse(docs, {
       keys: [{ name: 'title', weight: 2 }, { name: 'content', weight: 1 }],

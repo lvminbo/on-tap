@@ -133,6 +133,8 @@ kbd {
   text-align: left;
 }
 .qil-list-item:focus-visible { outline-offset: -2px; }
+.qil-list-item, [data-copy-title] { user-select: none; }
+[data-copy-title] { cursor: pointer; }
 .qil-list-item:hover { background: var(--q-hover); }
 .qil-list-item[aria-current="true"] { background: var(--q-selected); }
 .qil-item-icon, .qil-list-item [data-pin-mark] { display: inline-flex; flex: none; color: var(--q-soft); }
@@ -230,6 +232,7 @@ kbd {
 
 .qil-record { padding: 0 10px; border-radius: 8px; background: var(--q-inset); }
 .qil-field-value { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+.qil-field-value { cursor: copy; }
 .qil-field-value + .qil-field-value { border-top: 1px solid var(--q-edge); }
 .qil-field-value > div { display: grid; gap: 1px; min-width: 0; }
 .qil-field-value small { color: var(--q-soft); font-size: 11px; }

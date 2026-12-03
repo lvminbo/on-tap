@@ -7,13 +7,19 @@ final class LibraryPanel: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
-final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler {
+final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandlerWithReply, WKURLSchemeHandler {
     private var panel: LibraryPanel!
     private var web: WKWebView!
     private var webRoot: URL!
     private var loaded = false
     private var requested: LaunchRequest?
     private var previousApp: NSRunningApplication?
+    private var panelOpen = false
+    private var panelWasShown = false
+    private var resumeDraftOnSearch = false
+    private var showingModal = false
+    private var outsideClickMonitor: Any?
+    private var copyToast: NSPanel?
     private var drafts: [UUID: PendingImage] = [:]
 
     private var language: String {
@@ -48,6 +54,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
             defer: false
         )
         panel.title = localized("On Tap", "轻记")
+        panel.delegate = self
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
         panel.level = .floating
@@ -70,7 +77,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
 
         if requested != nil { showPanel() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            guard let self, self.requested == nil, self.panel?.isVisible == false else { return }
+            guard let self, !self.panelWasShown else { return }
             self.accept(LaunchRequest(mode: "search"))
         }
     }
@@ -142,6 +149,10 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
     }
 
     private func showPanel() {
+        panelWasShown = true
+        panelOpen = true
+        copyToast?.orderOut(nil)
+        copyToast = nil
         switch requested?.appearance {
         case "dark": panel.appearance = NSAppearance(named: .darkAqua)
         case "light": panel.appearance = NSAppearance(named: .aqua)
@@ -154,18 +165,98 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
         panel.orderFrontRegardless()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(web)
+        if outsideClickMonitor == nil {
+            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+                [weak self] _ in self?.dismissUnfocusedPanel()
+            }
+        }
     }
 
-    private func closePanel() {
-        panel.orderOut(nil)
-        NSApp.hide(nil)
-        _ = previousApp?.activate()
+    func windowDidResignKey(_ notification: Notification) {
+        dismissUnfocusedPanel()
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        dismissUnfocusedPanel()
+    }
+
+    private func dismissUnfocusedPanel() {
+        guard panelOpen, !showingModal else { return }
+        closePanel(restoreFocus: false)
+    }
+
+    private func closePanel(restoreFocus: Bool = true, copied: Bool = false) {
+        let screen = panel.screen ?? NSScreen.main
+        if panelOpen {
+            panelOpen = false
+            resumeDraftOnSearch = !restoreFocus
+            if let outsideClickMonitor {
+                NSEvent.removeMonitor(outsideClickMonitor)
+                self.outsideClickMonitor = nil
+            }
+            panel.orderOut(nil)
+            if restoreFocus {
+                if !copied { NSApp.hide(nil) }
+                _ = previousApp?.activate()
+            }
+            previousApp = nil
+        }
+        if copied, let screen { showCopyToast(on: screen) }
+    }
+
+    private func showCopyToast(on screen: NSScreen) {
+        copyToast?.orderOut(nil)
+        let visibleFrame = screen.visibleFrame
+        let frame = NSRect(x: visibleFrame.midX - 55, y: visibleFrame.minY + 44, width: 110, height: 38)
+        let toast = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        toast.level = .floating
+        toast.isOpaque = false
+        toast.backgroundColor = .clear
+        toast.hasShadow = true
+        toast.hidesOnDeactivate = false
+        toast.ignoresMouseEvents = true
+        toast.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        toast.appearance = panel.effectiveAppearance
+
+        let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
+        background.material = .popover
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 12
+        background.layer?.masksToBounds = true
+        let label = NSTextField(labelWithString: localized("Copied", "已复制"))
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
+        label.translatesAutoresizingMaskIntoConstraints = false
+        background.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: background.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: background.centerYAnchor),
+        ])
+        toast.contentView = background
+        copyToast = toast
+        toast.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self, weak toast] in
+            guard let self, let toast, self.copyToast === toast else { return }
+            toast.orderOut(nil)
+            self.copyToast = nil
+        }
+    }
+
+    private func runModal(_ action: () -> NSApplication.ModalResponse) -> NSApplication.ModalResponse {
+        showingModal = true
+        defer { showingModal = false }
+        return action()
     }
 
     private func deliver() {
         guard loaded, let request = requested else { return }
         requested = nil
-        var payload: [String: Any] = ["mode": request.mode, "language": language]
+        var payload: [String: Any] = [
+            "mode": request.mode, "language": language,
+            "resumeDraft": resumeDraftOnSearch && request.mode == "search",
+        ]
+        resumeDraftOnSearch = false
         if let text = request.text { payload["text"] = text }
         if let path = request.path {
             do {
@@ -270,10 +361,12 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
         case "paste":
             return try pasteboardContent()
         case "copy":
-            try copy(data)
+            let board = NSPasteboard.general
+            if data["previousCopy"] as? Int != board.changeCount { try copy(data, to: board) }
             if data["close"] as? Bool == true {
-                DispatchQueue.main.async { [weak self] in self?.closePanel() }
+                DispatchQueue.main.async { [weak self] in self?.closePanel(copied: true) }
             }
+            return board.changeCount
         case "open":
             guard let link = data["url"] as? String, let url = LibraryStore.webURL(link) else { throw LibraryError.invalidLink }
             NSWorkspace.shared.open(url)
@@ -283,7 +376,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
             if let title = data["title"] as? String { alert.informativeText = title }
             alert.addButton(withTitle: localized("Cancel", "取消"))
             alert.addButton(withTitle: localized("Delete", "删除"))
-            return alert.runModal() == .alertSecondButtonReturn
+            return runModal { alert.runModal() } == .alertSecondButtonReturn
         case "resize":
             if let height = data["height"] as? Double { resize(height) }
         case "close":
@@ -315,7 +408,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
         picker.allowsMultipleSelection = false
         picker.prompt = localized("Choose", "选择")
         picker.title = imageOnly ? localized("Choose image", "选择图片") : localized("Import a file", "导入文件")
-        guard picker.runModal() == .OK, let url = picker.url else { return nil }
+        guard runModal({ picker.runModal() }) == .OK, let url = picker.url else { return nil }
         return try readFile(url)
     }
 
@@ -360,7 +453,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
         return nil
     }
 
-    private func copy(_ data: [String: Any]) throws {
+    private func copy(_ data: [String: Any], to board: NSPasteboard) throws {
         let item = NSPasteboardItem()
         if let image = data["image"] as? String, let imageID = UUID(uuidString: image) {
             let png = try store.imageData(imageID)
@@ -372,7 +465,6 @@ final class PanelApp: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKS
         } else {
             throw LibraryError.clipboardFailed
         }
-        let board = NSPasteboard.general
         board.clearContents()
         guard board.writeObjects([item]) else { throw LibraryError.clipboardFailed }
     }

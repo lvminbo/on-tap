@@ -29,11 +29,13 @@ Raycast 的本地安装方式见 [Raycast 开发文档](https://developers.rayca
 
 ## 使用
 
-- **搜索轻记** 按标题、正文和表格字段模糊搜索。方向键切换条目，按回车复制并回到原 App。
+- **搜索轻记** 按标题、正文和表格字段模糊搜索。方向键切换条目，按回车复制并回到原 App。双击标题复制整项。双击表格字段复制该值，面板会收起并显示「已复制」。
 - **快速加入选区** 在浏览器或其他 App 里选中文字，按绑定的快捷键后修改并保存。也可以在面板中从剪贴板填入。
 - **图片** 在快速加入里选择「图片」后，可选取文件或从剪贴板粘贴。
 - **表格** 直接编辑表头和单元格，用「新增行」「新增列」扩充，或导入 CSV、TSV。可以复制单元格、一个范围或整表。设置默认复制列后，搜索到表格记录时可按回车复制该列，例如 User ID。
 - **Markdown** 导入 `.md`，或创建 Markdown 条目，在同一个输入区域实时排版。复制时得到 Markdown 源文本。
+
+点到面板外或切到其他 App 时，面板会收起。如果当时正在编辑，重新打开「搜索轻记」可继续编辑。
 
 面板跟随 macOS 首选语言显示简体中文或英文，并采用启动器的浅色或深色外观。两个启动器共用本地资料。旧版「常用信息库」的内容会继续从 `~/Library/Application Support/Quick Info Library` 读取。备份时复制整个文件夹。
 
@@ -66,6 +68,8 @@ ON_TAP_SIGN_IDENTITY="Developer ID Application: …" ON_TAP_NOTARY_PROFILE="your
 ## English
 
 On Tap saves text, links, images, tables, and Markdown for reuse. Open it with a shortcut, search the library, and press Return to copy. The bundled panel requires an Apple silicon Mac running macOS 15 or later.
+
+Double-click an item title to copy the full item, or double-click a table field to copy its value. The panel closes and shows a brief confirmation. Clicking outside or switching apps also closes the panel. Open Search On Tap again to resume an active edit.
 
 ### Install in Raycast
 

@@ -8,6 +8,7 @@
   const preview = find('[data-preview]');
   const status = find('[data-status]');
   const copyButton = find('[data-copy]');
+  const fieldCopies = new WeakMap();
   const editor = find('[data-editor]');
   const workspace = find('.qil-workspace');
   const form = find('[data-form]');
@@ -129,7 +130,7 @@
       const description = item.type === 'row' ? item.tableEntry.title : t(item.type);
       return '<button class="qil-list-item" type="button" data-entry="' + esc(item.id) +
         '" aria-current="' + (selectedId === item.id) + '" aria-label="' + esc(item.title + ' · ' + description) +
-        '" title="' + esc(description) + '"><span class="qil-item-icon">' + icon(typeIcon[item.type]) +
+        '" title="' + esc(t('doubleClickItem')) + '"><span class="qil-item-icon">' + icon(typeIcon[item.type]) +
         '</span><span class="qil-item-name">' + esc(item.title) + '</span>' +
         (item.pinned ? '<span data-pin-mark>' + icon('pin') + '</span>' : '') + '</button>';
     }).join('');
@@ -181,9 +182,9 @@
       label = t('copyColumn', table.headers[table.copyColumn]);
       actions = '<span class="qil-subtle">' + esc(item.tableEntry.title) + '</span>' + button('edit', t('editTable'), 'pencil');
       content = '<div class="qil-record">' + item.values.map((value, column) =>
-        '<div class="qil-field-value"><div><small>' + esc(table.headers[column]) +
+        '<div class="qil-field-value" data-field="' + column + '"><div><small>' + esc(table.headers[column]) +
         '</small>' + (column === table.copyColumn ? '<code>' + esc(value) + '</code>' : '<span>' + esc(value) + '</span>') +
-        '</div><button type="button" class="qil-button qil-quiet" data-field="' + column + '">' + esc(t('copy')) + '</button></div>').join('') + '</div>';
+        '</div><button type="button" class="qil-button qil-quiet">' + esc(t('copy')) + '</button></div>').join('') + '</div>';
     } else {
       actions = button('edit', t(editLabel(item.type)), 'pencil');
       if (item.type === 'link') actions += button('open-link', t('openLink'), 'external-link');
@@ -199,7 +200,8 @@
       else content = '<div class="qil-prose"><p data-plain>' + esc(item.body) + '</p></div>';
     }
     find('[data-copy-label]').textContent = label;
-    preview.innerHTML = '<div class="qil-preview-top"><h3>' + esc(item.title) + '</h3><div class="qil-preview-actions">' +
+    preview.innerHTML = '<div class="qil-preview-top"><h3 data-copy-title title="' + esc(t('doubleClickItem')) + '">' +
+      esc(item.title) + '</h3><div class="qil-preview-actions">' +
       actions + '</div></div>' + content;
     paintIcons();
   }
@@ -208,22 +210,41 @@
     return 'qil-image://library/' + encodeURIComponent(id ?? '');
   }
 
-  async function copyValue(payload, caption, close = false) {
-    await native('copy', { ...payload, close });
-    statusText(t('copied', caption));
+  async function copyValue(payload, caption, close = false, previousCopy) {
+    const changeCount = await native('copy', { ...payload, close, ...(previousCopy === undefined ? {} : { previousCopy }) });
+    if (!close) statusText(t('copied', caption));
+    return changeCount;
   }
 
-  async function copyCurrent() {
-    const item = selected();
-    if (!item || copyButton.disabled) return;
-    if (item.type === 'row') return copyValue({ text: item.values[item.tableEntry.table.copyColumn] }, item.title, true);
+  async function copyItem(item, whole = false) {
+    if (!item || (!whole && copyButton.disabled)) return;
+    if (item.type === 'row') {
+      const table = item.tableEntry.table;
+      const payload = whole ? tablePayload(table.headers, [item.values]) : { text: item.values[table.copyColumn] };
+      return copyValue(payload, item.title, true);
+    }
     if (item.type === 'image') return copyValue({ image: item.image }, item.title, true);
     if (item.type !== 'table') return copyValue({ text: item.body }, item.title, true);
     const { headers, rows } = item.table;
-    const columns = headers.map((_, index) => index).filter((index) => !range || range.columns.has(index));
-    const selectedRows = rows.filter((_, index) => !range || range.rows.has(index));
+    const selection = whole ? null : range;
+    const columns = headers.map((_, index) => index).filter((index) => !selection || selection.columns.has(index));
+    const selectedRows = rows.filter((_, index) => !selection || selection.rows.has(index));
     return copyValue(tablePayload(columns.map((index) => headers[index]),
       selectedRows.map((cells) => columns.map((index) => cells[index]))), item.title, true);
+  }
+
+  function copyCurrent() { return copyItem(selected()); }
+
+  async function copyField(target, dismiss, remember = false) {
+    const item = selected();
+    const [row, column] = target.dataset.cell?.split(':').map(Number) ?? [null, Number(target.dataset.field)];
+    const table = row === null ? item.tableEntry.table : item.table;
+    const value = row === null ? item.values[column] : table.rows[row][column];
+    const prior = dismiss ? fieldCopies.get(target) : undefined;
+    if (dismiss) fieldCopies.delete(target);
+    const copy = copyValue({ text: value }, table.headers[column], dismiss, prior && await prior);
+    if (remember) fieldCopies.set(target, copy.catch(() => undefined));
+    await copy;
   }
 
   function sourceText() {
@@ -280,7 +301,6 @@
     fields.title.value = item?.title ?? firstLine(selection);
     fields.body.value = item?.body ?? selection;
     tableEditor.load(item?.table);
-    fields.tags.value = item?.tags ?? '';
     find('#qil-editor-title').textContent = t(item ? editLabel(item.type) : 'add');
     workspace.hidden = true;
     editor.hidden = false;
@@ -348,7 +368,7 @@
     if (type === 'image' && !draft.image) return editorError(t('imageMissing'));
     const entry = {
       id: draft.entry?.id ?? crypto.randomUUID(),
-      type, title, body, tags: fields.tags.value.trim(),
+      type, title, body, tags: draft.entry?.tags ?? '',
       pinned: draft.entry?.pinned ?? false, updatedAt: 0,
     };
     if (type === 'table') entry.table = tableEditor.value();
@@ -418,20 +438,23 @@
     const target = event.target;
     const action = target.closest('[data-action]')?.dataset.action;
     const entry = target.closest('[data-entry]');
-    const cell = target.closest('[data-cell]');
-    const field = target.closest('[data-field]');
     if (entry) select(entry.dataset.entry);
-    if (cell) {
-      const [row, column] = cell.dataset.cell.split(':').map(Number);
-      const item = selected();
-      copyValue({ text: item.table.rows[row][column] }, item.table.headers[column]).catch(report);
-    }
-    if (field) {
-      const index = Number(field.dataset.field);
-      const item = selected();
-      copyValue({ text: item.values[index] }, item.tableEntry.table.headers[index]).catch(report);
-    }
+    const field = target.closest('[data-cell], [data-field]');
+    if (field && target.closest('button') && event.detail <= 1) copyField(field, false, event.detail === 1).catch(report);
     if (action && actions[action]) Promise.resolve().then(actions[action]).catch(report);
+  });
+
+  root.addEventListener('dblclick', (event) => {
+    const entry = event.target.closest('[data-entry]');
+    const title = event.target.closest('[data-copy-title]');
+    const field = event.target.closest('[data-cell], [data-field]');
+    if (entry || title) {
+      event.preventDefault();
+      copyItem(entry ? matches.find((item) => item.id === entry.dataset.entry) : selected(), true).catch(report);
+    } else if (field) {
+      event.preventDefault();
+      copyField(field, true).catch(report);
+    }
   });
 
   root.addEventListener('change', (event) => {
@@ -491,6 +514,11 @@
   window.quickInfoReceive = async (request) => {
     try {
       localize(request.language);
+      if (request.resumeDraft && draft) {
+        if (editor.contains(document.activeElement)) document.activeElement.focus();
+        else focusContent();
+        return;
+      }
       await closeEditor();
       statusText('');
       search.value = '';
