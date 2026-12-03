@@ -137,6 +137,7 @@ kbd {
 [data-copy-title] { cursor: pointer; }
 .qil-list-item:hover { background: var(--q-hover); }
 .qil-list-item[aria-current="true"] { background: var(--q-selected); }
+.qil-row-source { margin-inline-start: auto; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--q-soft); font-size: 11px; }
 .qil-item-icon, .qil-list-item [data-pin-mark] { display: inline-flex; flex: none; color: var(--q-soft); }
 .qil-item-icon { align-items: center; justify-content: center; width: 20px; }
 .qil-item-name { min-width: 0; font-size: 13px; font-weight: 550; overflow-wrap: anywhere; }
@@ -265,6 +266,7 @@ kbd {
 }
 .qil-footer:not(:has([data-copy]:not([hidden]), [data-status]:not([hidden]))) { display: none; }
 .qil-footer .qil-button svg { width: 13px; height: 13px; }
+.qil-copy-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .qil-feedback { min-width: 0; color: var(--q-soft); font-size: 11px; overflow-wrap: anywhere; }
 .qil-feedback [data-status] { color: var(--q-ink); }
 .qil-hints { display: flex; align-items: center; gap: 3px; }
@@ -316,6 +318,7 @@ kbd {
 }
 .qil-field textarea { resize: vertical; }
 .qil-error { color: var(--q-error); font-size: 12px; }
+.qil-duplicate { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; padding: 8px 10px; border: 1px solid var(--q-edge); border-radius: 8px; overflow-wrap: anywhere; font-size: 12px; }
 .qil-rich-editor:focus-within { outline: 2px solid var(--q-focus); outline-offset: 2px; }
 .qil-rich-writing { min-height: 145px; padding: 9px 11px; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; }
 .qil-rich-writing > * + * { margin-top: 7px; }

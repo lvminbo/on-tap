@@ -10,8 +10,21 @@
     const paging = find('[data-sheet-pagination]');
     const previous = find('[data-previous-page]');
     const next = find('[data-next-page]');
+    const insertMenu = find('[data-insert-menu]');
+    const insertRowButton = find('[data-insert-row]');
+    const insertColumnButton = find('[data-insert-column]');
+    const undoButton = find('[data-undo-table]');
+    const undoStack = [];
     let sheet;
     let page = 0;
+    let activeCell = null;
+    let keyboardUndoArmed = false;
+
+    function updateActions() {
+      insertRowButton.disabled = activeCell === null || activeCell.row < 0;
+      insertColumnButton.disabled = activeCell === null;
+      undoButton.disabled = !undoStack.length;
+    }
 
     function fieldLabel(index) {
       return t('columnName', index + 1);
@@ -78,6 +91,11 @@
       sheet = table
         ? { headers: [...table.headers], rows: table.rows.map((row) => [...row]), copyColumn: table.copyColumn }
         : { headers: ['', ''], rows: [['', '']] };
+      activeCell = null;
+      keyboardUndoArmed = false;
+      undoStack.length = 0;
+      insertMenu.open = false;
+      updateActions();
       showPage(0);
       scroll.scrollLeft = 0;
     }
@@ -90,34 +108,92 @@
       while (sheet.rows.length < rows) sheet.rows.push(Array(sheet.headers.length).fill(''));
     }
 
-    function addRow(column = 0) {
-      const row = sheet.rows.length;
-      expand(row + 1, sheet.headers.length);
-      showPage(Math.floor(row / pageSize));
-      focus(row, column);
+    function repaint(row, column) {
+      const nextPage = row < 0 ? page : Math.floor(row / pageSize);
+      if (nextPage === page) render();
+      else showPage(nextPage);
+      focus(Math.min(row, sheet.rows.length - 1), Math.min(column, sheet.headers.length - 1));
       setError();
     }
 
-    function addColumn() {
-      const column = sheet.headers.length;
-      expand(sheet.rows.length, column + 1);
-      render();
-      focus(-1, column);
-      setError();
+    function remember(restore, row, column) {
+      undoStack.push({ restore, row, column });
+      if (undoStack.length > 50) undoStack.shift();
+      keyboardUndoArmed = true;
+      updateActions();
     }
 
-    find('[data-add-row]').addEventListener('click', () => addRow());
-    find('[data-add-column]').addEventListener('click', addColumn);
+    function undo() {
+      const action = undoStack.pop();
+      if (!action) return;
+      action.restore();
+      keyboardUndoArmed = Boolean(undoStack.length);
+      repaint(action.row, action.column);
+      updateActions();
+    }
+
+    function insertRow(row, column) {
+      sheet.rows.splice(row, 0, Array(sheet.headers.length).fill(''));
+      remember(() => sheet.rows.splice(row, 1), row, column);
+      repaint(row, column);
+    }
+
+    function removeColumnAt(column) {
+      const [header] = sheet.headers.splice(column, 1);
+      const values = sheet.rows.map((row) => row.splice(column, 1)[0]);
+      if (sheet.copyColumn === column) sheet.copyColumn = undefined;
+      else if (sheet.copyColumn > column) sheet.copyColumn--;
+      return { header, values };
+    }
+
+    function insertColumnAt(column, header = '', values = []) {
+      sheet.headers.splice(column, 0, header);
+      sheet.rows.forEach((row, index) => row.splice(column, 0, values[index] ?? ''));
+      if (sheet.copyColumn >= column) sheet.copyColumn++;
+    }
+
+    function insertColumn(column, row) {
+      insertColumnAt(column);
+      remember(() => removeColumnAt(column), row, column);
+      repaint(row, column);
+    }
+
+    find('[data-add-row]').addEventListener('click', () => insertRow(sheet.rows.length, 0));
+    find('[data-add-column]').addEventListener('click', () => insertColumn(sheet.headers.length, -1));
+    insertRowButton.addEventListener('click', () => {
+      insertMenu.open = false;
+      insertRow(activeCell.row + 1, activeCell.column);
+    });
+    insertColumnButton.addEventListener('click', () => {
+      insertMenu.open = false;
+      insertColumn(activeCell.column + 1, activeCell.row);
+    });
+    undoButton.addEventListener('click', undo);
+    section.addEventListener('keydown', (event) => {
+      if (event.isComposing || !event.metaKey || event.shiftKey || event.altKey || event.ctrlKey ||
+          event.key.toLowerCase() !== 'z' || !keyboardUndoArmed || !undoStack.length) return;
+      event.preventDefault();
+      undo();
+    });
+
     function changePage(index, button, fallback) {
+      if (activeCell?.row >= 0) activeCell = null;
       showPage(index);
+      updateActions();
       (button.disabled ? fallback : button).focus();
     }
     previous.addEventListener('click', () => changePage(page - 1, previous, next));
     next.addEventListener('click', () => changePage(page + 1, next, previous));
     copyColumn.addEventListener('change', () => { sheet.copyColumn = Number(copyColumn.value); });
 
+    grid.addEventListener('focusin', ({ target }) => {
+      if (target.dataset.sheetRow === undefined) return;
+      activeCell = { row: Number(target.dataset.sheetRow), column: Number(target.dataset.sheetColumn) };
+      updateActions();
+    });
     grid.addEventListener('input', ({ target }) => {
       if (target.dataset.sheetRow === undefined) return;
+      keyboardUndoArmed = false;
       const row = Number(target.dataset.sheetRow);
       const column = Number(target.dataset.sheetColumn);
       if (row === -1) {
@@ -134,19 +210,21 @@
       if (!remove) return;
       if (remove.dataset.removeRow !== undefined) {
         const row = Number(remove.dataset.removeRow);
-        sheet.rows.splice(row, 1);
-        render();
-        focus(Math.min(row, sheet.rows.length - 1));
+        const [values] = sheet.rows.splice(row, 1);
+        remember(() => {
+          sheet.rows.splice(row, 0, sheet.headers.map((_, index) => values[index] ?? ''));
+        }, row, 0);
+        repaint(Math.min(row, sheet.rows.length - 1), 0);
       } else {
         const column = Number(remove.dataset.removeColumn);
-        sheet.headers.splice(column, 1);
-        for (const row of sheet.rows) row.splice(column, 1);
-        if (sheet.copyColumn === column) sheet.copyColumn = undefined;
-        else if (sheet.copyColumn > column) sheet.copyColumn--;
-        render();
-        focus(-1, Math.min(column, sheet.headers.length - 1));
+        const removedCopyColumn = sheet.copyColumn === column;
+        const { header, values } = removeColumnAt(column);
+        remember(() => {
+          insertColumnAt(column, header, values);
+          if (removedCopyColumn && sheet.copyColumn === undefined) sheet.copyColumn = column;
+        }, -1, column);
+        repaint(-1, column);
       }
-      setError();
     });
 
     grid.addEventListener('keydown', (event) => {
@@ -157,7 +235,7 @@
       const column = Number(target.dataset.sheetColumn);
       if (key === 'Enter' && (!shiftKey || row === -1)) {
         event.preventDefault();
-        if (!focus(row + 1, column)) addRow(column);
+        if (!focus(row + 1, column)) insertRow(sheet.rows.length, column);
       } else if (key === 'Tab') {
         const width = sheet.headers.length;
         const index = (row + 1) * width + column + (shiftKey ? -1 : 1);
@@ -178,6 +256,7 @@
       const width = records.reduce((max, cells) => Math.max(max, cells.length), 0);
       if (width < 2 && records.length < 2) return;
       event.preventDefault();
+      keyboardUndoArmed = false;
       const firstRow = Number(target.dataset.sheetRow);
       const firstColumn = Number(target.dataset.sheetColumn);
       expand(firstRow + records.length, firstColumn + width);

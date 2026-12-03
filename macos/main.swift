@@ -345,9 +345,13 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             guard let payload = data["entry"] else { throw LibraryError.invalidEntry }
             let entry = try JSONDecoder().decode(LibraryEntry.self, from: JSONSerialization.data(withJSONObject: payload))
             let attachment = entry.image.flatMap { drafts[$0] }
-            let snapshot = try store.save(entry, attachment: attachment)
-            if let attachment { drafts.removeValue(forKey: attachment.id) }
-            return try object(snapshot.entries)
+            do {
+                let snapshot = try store.save(entry, attachment: attachment, checkDuplicate: data["checkDuplicate"] as? Bool == true)
+                if let attachment { drafts.removeValue(forKey: attachment.id) }
+                return try object(snapshot.entries)
+            } catch let duplicate as DuplicateLibraryEntry {
+                return ["duplicate": try object(duplicate.entry)]
+            }
         case "pin":
             guard let pinned = data["pinned"] as? Bool else { throw LibraryError.invalidRequest }
             return try object(store.setPinned(pinned, for: id(data)).entries)

@@ -94,6 +94,19 @@
     return false;
   }
 
+  function matchedTableColumn(query, item) {
+    if (item?.type !== 'row') return null;
+    const padded = ' ' + normalized(query) + ' ';
+    const matchingFields = (fields) => fields.map(normalized).flatMap((field, index) =>
+      field && padded.includes(' ' + field + ' ') ? [index] : []);
+    const headerMatches = matchingFields(item.tableEntry.table.headers);
+    if (headerMatches.length) {
+      return headerMatches.length === 1 && item.values[headerMatches[0]]?.trim() ? headerMatches[0] : null;
+    }
+    const exactValues = matchingFields(item.values);
+    return exactValues.length === 1 ? exactValues[0] : null;
+  }
+
   function librarySearch(entries, toPlainMarkdown, typeLabel) {
     const sorted = [...entries].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
     const docs = sorted.flatMap((item) => item.type === 'table' && item.table
@@ -104,8 +117,10 @@
       : [item]).map((item) => ({
         item,
         title: normalized(item.title),
+        values: item.values?.map(normalized),
         content: normalized([item.body, item.type === 'markdown' ? toPlainMarkdown(item.body) : '',
-          typeLabel(item.type), ...(item.values ?? item.table?.headers ?? [])].filter(Boolean).join(' ')),
+          typeLabel(item.type), item.tableEntry?.title, ...(item.tableEntry?.table.headers ?? item.table?.headers ?? []),
+          ...(item.values ?? [])].filter(Boolean).join(' ')),
       }));
     const fuse = new globalThis.QuickInfoFuse(docs, {
       keys: [{ name: 'title', weight: 2 }, { name: 'content', weight: 1 }],
@@ -121,11 +136,12 @@
           : new Map();
         return { term, useAbbreviation: approx && term.length <= 8, fuzzy };
       });
-      return docs.map(({ item, title, content }) => {
+      return docs.map(({ item, title, content, values }) => {
         const score = terms.reduce((total, { term, useAbbreviation, fuzzy }) => {
           if (title === term) return total;
           if (title.startsWith(term)) return total + 1;
           if (title.includes(term)) return total + 2;
+          if (values?.includes(term)) return total + 2.5;
           if (content.includes(term)) return total + 3;
           if (useAbbreviation && abbreviation(title, term)) return total + 4;
           if (useAbbreviation && abbreviation(content, term)) return total + 5;
@@ -143,5 +159,5 @@
     catch { return false; }
   }
 
-  globalThis.quickInfoModels = { escapeHTML, parseDelimited, parseTable, tableCopyColumn, tableText, tablePayload, librarySearch, isWebURL };
+  globalThis.quickInfoModels = { escapeHTML, parseDelimited, parseTable, tableCopyColumn, tableText, tablePayload, librarySearch, matchedTableColumn, isWebURL };
 })();

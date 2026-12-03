@@ -42,9 +42,14 @@
           <div class="qil-hints" data-hints><kbd>↑</kbd><kbd>↓</kbd><span data-i18n="navigate"></span></div>
           <div data-status role="status" hidden></div>
         </div>
-        <button class="qil-button qil-accent" type="button" data-action="copy-current" data-copy hidden>
-          <span data-icon="copy" aria-hidden="true"></span><span data-copy-label></span><kbd>↵</kbd>
-        </button>
+        <div class="qil-copy-actions">
+          <button class="qil-button qil-quiet" type="button" data-action="copy-match" data-copy-match hidden>
+            <span data-copy-match-label></span><kbd>⌥↵</kbd>
+          </button>
+          <button class="qil-button qil-accent" type="button" data-action="copy-current" data-copy hidden>
+            <span data-icon="copy" aria-hidden="true"></span><span data-copy-label></span><kbd>↵</kbd>
+          </button>
+        </div>
       </footer>
     </main>
     <section class="qil-editor" data-editor role="dialog" aria-modal="true" aria-labelledby="qil-editor-title" hidden>
@@ -89,6 +94,14 @@
               <div class="qil-sheet-actions">
                 <button class="qil-button qil-accent" type="button" data-add-row><span data-icon="plus" aria-hidden="true"></span><span data-i18n="addRow"></span></button>
                 <button class="qil-button qil-accent" type="button" data-add-column><span data-icon="plus" aria-hidden="true"></span><span data-i18n="addColumn"></span></button>
+                <details class="qil-menu" data-insert-menu>
+                  <summary class="qil-button qil-quiet" data-i18n="insert"></summary>
+                  <div>
+                    <button class="qil-button" type="button" data-insert-row data-i18n="insertRow"></button>
+                    <button class="qil-button" type="button" data-insert-column data-i18n="insertColumn"></button>
+                  </div>
+                </details>
+                <button class="qil-button qil-quiet" type="button" data-undo-table data-i18n="undoTable" disabled></button>
               </div>
             </div>
             <div class="qil-sheet-scroll" data-sheet-scroll><table class="qil-sheet" data-sheet aria-labelledby="qil-table-label"></table></div>
@@ -100,6 +113,13 @@
             <label class="qil-field qil-table-default"><span data-i18n="defaultColumn"></span><select name="copyColumn"></select></label>
           </div>
           <p class="qil-error" data-error role="alert" hidden></p>
+          <div class="qil-duplicate" data-duplicate hidden>
+            <p data-duplicate-message role="status"></p>
+            <div class="qil-copy-actions">
+              <button class="qil-button qil-secondary" type="button" data-action="open-duplicate" data-i18n="openExisting"></button>
+              <button class="qil-button qil-secondary" type="button" data-action="save-duplicate" data-i18n="saveAnyway"></button>
+            </div>
+          </div>
         </div>
         <footer class="qil-editor-footer">
           <button class="qil-button qil-quiet" type="button" data-action="cancel" data-i18n="cancel"></button>

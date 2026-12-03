@@ -51,6 +51,10 @@ enum LibraryError: String, Error {
     case invalidRequest, cannotRead, cannotSave, imageUnreadable, imageMissing, invalidLink, invalidTable, invalidEntry, clipboardFailed
 }
 
+struct DuplicateLibraryEntry: Error {
+    let entry: LibraryEntry
+}
+
 final class LibraryStore {
     let folder: URL
     private var catalog: URL { folder.appendingPathComponent("library.json") }
@@ -74,12 +78,16 @@ final class LibraryStore {
         try Data(contentsOf: imageURL(id))
     }
 
-    func save(_ candidate: LibraryEntry, attachment: PendingImage?) throws -> LibrarySnapshot {
+    func save(_ candidate: LibraryEntry, attachment: PendingImage?, checkDuplicate: Bool = false) throws -> LibrarySnapshot {
         var entry = candidate
         try Self.validate(&entry)
         return try locked {
             var snapshot = try load()
             let previous = snapshot.entries.first { $0.id == entry.id }
+            if checkDuplicate, previous == nil, entry.type == .text || entry.type == .link,
+               let duplicate = snapshot.entries.last(where: { $0.type == entry.type && $0.body == entry.body }) {
+                throw DuplicateLibraryEntry(entry: duplicate)
+            }
             if let image = entry.image {
                 if let attachment, attachment.id == image {
                     try attachment.data.write(to: imageURL(image), options: [.atomic])

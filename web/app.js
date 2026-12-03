@@ -8,14 +8,16 @@
   const preview = find('[data-preview]');
   const status = find('[data-status]');
   const copyButton = find('[data-copy]');
+  const copyMatchButton = find('[data-copy-match]');
   const fieldCopies = new WeakMap();
   const editor = find('[data-editor]');
   const workspace = find('.qil-workspace');
   const form = find('[data-form]');
+  const duplicatePrompt = find('[data-duplicate]');
   const fields = form.elements;
   const markdownMount = find('[data-markdown-editor]');
   const imagePreview = find('[data-draft-image]');
-  const { escapeHTML: esc, parseTable, tablePayload, librarySearch, isWebURL } = globalThis.quickInfoModels;
+  const { escapeHTML: esc, parseTable, tablePayload, librarySearch, matchedTableColumn, isWebURL } = globalThis.quickInfoModels;
   const tableField = find('[data-table-field]');
   const tableEditor = globalThis.createQuickInfoTableEditor(tableField, t, editorError);
   const markdown = new globalThis.markdownit({ html: false });
@@ -126,12 +128,27 @@
       rowLimit = 80;
     }
     find('[data-search-status]').textContent = search.value.trim() ? t('resultCount', matches.length) : '';
+    const titleCounts = new Map();
+    const tableTitleCounts = new Map();
+    for (const item of matches) {
+      titleCounts.set(item.title, (titleCounts.get(item.title) ?? 0) + 1);
+      if (item.type === 'row') {
+        const key = item.tableEntry.title + '\0' + item.title;
+        tableTitleCounts.set(key, (tableTitleCounts.get(key) ?? 0) + 1);
+      }
+    }
     list.innerHTML = matches.map((item) => {
       const description = item.type === 'row' ? item.tableEntry.title : t(item.type);
+      let source = '';
+      if (item.type === 'row' && titleCounts.get(item.title) > 1) {
+        const repeatedSource = tableTitleCounts.get(description + '\0' + item.title) > 1;
+        source = repeatedSource ? description + ' · ' + t('rowNumber', item.rowIndex + 1) : description;
+      }
       return '<button class="qil-list-item" type="button" data-entry="' + esc(item.id) +
-        '" aria-current="' + (selectedId === item.id) + '" aria-label="' + esc(item.title + ' · ' + description) +
+        '" aria-current="' + (selectedId === item.id) + '" aria-label="' + esc(item.title + ' · ' + (source || description)) +
         '" title="' + esc(t('doubleClickItem')) + '"><span class="qil-item-icon">' + icon(typeIcon[item.type]) +
         '</span><span class="qil-item-name">' + esc(item.title) + '</span>' +
+        (source ? '<span class="qil-row-source" title="' + esc(source) + '">' + esc(source) + '</span>' : '') +
         (item.pinned ? '<span data-pin-mark>' + icon('pin') + '</span>' : '') + '</button>';
     }).join('');
     renderPreview();
@@ -163,8 +180,10 @@
 
   function renderPreview() {
     const item = selected();
+    const matchColumn = matchedTableColumn(search.value, item);
     contentPane.classList.toggle('qil-has-results', Boolean(item));
     copyButton.hidden = !item;
+    copyMatchButton.hidden = matchColumn === null;
     copyButton.disabled = Boolean(range && (!range.columns.size || !range.rows.size));
     if (!item) {
       preview.innerHTML = '<div class="qil-empty-panel"><span class="qil-empty-icon">' +
@@ -180,6 +199,7 @@
     if (item.type === 'row') {
       const table = item.tableEntry.table;
       label = t('copyColumn', table.headers[table.copyColumn]);
+      if (matchColumn !== null) find('[data-copy-match-label]').textContent = t('copyColumn', table.headers[matchColumn]);
       actions = '<span class="qil-subtle">' + esc(item.tableEntry.title) + '</span>' + button('edit', t('editTable'), 'pencil');
       content = '<div class="qil-record">' + item.values.map((value, column) =>
         '<div class="qil-field-value" data-field="' + column + '"><div><small>' + esc(table.headers[column]) +
@@ -234,6 +254,12 @@
   }
 
   function copyCurrent() { return copyItem(selected()); }
+
+  function copyMatch() {
+    const item = selected();
+    const column = matchedTableColumn(search.value, item);
+    if (column !== null) return copyValue({ text: item.values[column] }, item.tableEntry.table.headers[column], true);
+  }
 
   async function copyField(target, dismiss, remember = false) {
     const item = selected();
@@ -296,6 +322,7 @@
       entry: item,
       image: item?.image ? { id: item.image, name: item.title } : null,
     };
+    clearDuplicate();
     const type = item?.type ?? (isWebURL(selection.trim()) ? 'link' : 'text');
     fields.type.value = type;
     fields.title.value = item?.title ?? firstLine(selection);
@@ -338,6 +365,7 @@
       await discardImage(imported.image && { ...imported.image, temporary: true });
       return;
     }
+    clearDuplicate();
     const fallback = fields.type.value;
     const type = preserveType && !imported.image && ['table', 'markdown'].includes(fallback) ? fallback : imported.type;
     const content = imported.body ?? '';
@@ -356,7 +384,37 @@
     focusContent();
   }
 
-  async function save() {
+  function clearDuplicate() {
+    if (draft) draft.duplicate = null;
+    duplicatePrompt.hidden = true;
+  }
+
+  async function openDuplicate() {
+    if (!draft?.duplicate || form.inert) return;
+    const originalDraft = draft;
+    const id = draft.duplicate.id;
+    form.inert = true;
+    try {
+      const items = await native('load');
+      if (draft !== originalDraft) return;
+      if (!items.some((item) => item.id === id)) {
+        clearDuplicate();
+        editorError(t('existingMissing'));
+        return;
+      }
+      capture = false;
+      search.value = '';
+      selectedId = id;
+      range = null;
+      rowLimit = 80;
+      updateEntries(items);
+      await closeEditor();
+    } finally {
+      form.inert = false;
+    }
+  }
+
+  async function save(allowDuplicate = false) {
     if (!draft || form.inert) return;
     const savingDraft = draft;
     const title = fields.title.value.trim();
@@ -373,9 +431,19 @@
     };
     if (type === 'table') entry.table = tableEditor.value();
     if (type === 'image') entry.image = draft.image.id;
+    const checkDuplicate = !savingDraft.entry && !(allowDuplicate && savingDraft.duplicate);
+    clearDuplicate();
     form.inert = true;
     try {
-      const next = await native('save', { entry });
+      const next = await native('save', { entry, checkDuplicate });
+      if (next.duplicate) {
+        if (draft === savingDraft) {
+          draft.duplicate = next.duplicate;
+          find('[data-duplicate-message]').textContent = t('alreadySaved', next.duplicate.title);
+          duplicatePrompt.hidden = false;
+        }
+        return;
+      }
       if (type === 'image') savingDraft.image = null;
       if (draft !== savingDraft) return updateEntries(next);
       search.value = '';
@@ -388,6 +456,7 @@
       else statusText(t('saved', title));
     } finally {
       form.inert = false;
+      if (draft === savingDraft && draft.duplicate) find('[data-action="open-duplicate"]').focus();
     }
   }
 
@@ -405,8 +474,11 @@
       else beginEdit(item);
     },
     cancel: async () => { if (!form.inert) { await closeEditor(); if (capture) await native('close'); } },
-    save,
+    save: () => save(),
+    'open-duplicate': openDuplicate,
+    'save-duplicate': () => save(true),
     'copy-current': copyCurrent,
+    'copy-match': copyMatch,
     'pick-file': async () => applyImport(await native('pick')),
     'pick-image': async () => applyImport(await native('pick', { imageOnly: true })),
     'read-clipboard': async () => {
@@ -473,7 +545,9 @@
   }
 
   search.addEventListener('input', updateQuery);
+  form.addEventListener('input', clearDuplicate);
   fields.type.addEventListener('change', () => {
+    clearDuplicate();
     updateEditor();
     editorError();
     if (fields.type.value === 'table') tableEditor.focus();
@@ -497,6 +571,9 @@
       event.preventDefault();
       event.stopPropagation();
       save().catch(report);
+    } else if (!draft && event.altKey && !event.metaKey && !event.ctrlKey && event.key === 'Enter' && !copyMatchButton.hidden) {
+      event.preventDefault();
+      copyMatch()?.catch(report);
     } else if (!draft && event.target === search && matches.length) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
@@ -504,7 +581,7 @@
         const next = index + (event.key === 'ArrowDown' ? 1 : -1);
         select(matches[(next + matches.length) % matches.length].id);
         list.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
-      } else if (event.key === 'Enter') {
+      } else if (event.key === 'Enter' && !event.altKey) {
         event.preventDefault();
         copyCurrent().catch(report);
       }
