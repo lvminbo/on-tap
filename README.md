@@ -4,6 +4,8 @@
 
 [下载安装包](https://github.com/lvminbo/on-tap/releases/latest) · [English](#english)
 
+![轻记演示，按快捷键打开面板，搜索小林的 App ID 并复制到剪贴板](docs/on-tap-demo.gif)
+
 ## 安装前
 
 从 [GitHub Releases](https://github.com/lvminbo/on-tap/releases/latest) 的 **Assets** 下载 `On-Tap-<版本>.zip`，解压。包内有 Raycast 安装脚本和可直接导入的 `Tinycast` 文件夹。轻记面板需要 Apple 芯片 Mac 和 macOS 15 或更新版本，启动器本身也须满足各自的系统要求。
@@ -68,6 +70,8 @@ ON_TAP_SIGN_IDENTITY="Developer ID Application: …" ON_TAP_NOTARY_PROFILE="your
 ## English
 
 On Tap saves text, links, images, tables, and Markdown for reuse. Open it with a shortcut, search the library, and press Return to copy. The bundled panel requires an Apple silicon Mac running macOS 15 or later.
+
+[Watch the 7-second demo](docs/on-tap-demo.gif) to see how to find and copy a saved App ID.
 
 Double-click an item title to copy the full item, or double-click a table field to copy its value. The panel closes and shows a brief confirmation. Clicking outside or switching apps also closes the panel. Open Search On Tap again to resume an active edit.
 
