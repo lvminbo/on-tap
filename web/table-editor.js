@@ -2,7 +2,7 @@
   const { escapeHTML: esc, parseDelimited, tableCopyColumn } = globalThis.quickInfoModels;
   const pageSize = 60;
 
-  globalThis.createQuickInfoTableEditor = (section, t, setError) => {
+  globalThis.createQuickInfoTableEditor = (section, t, setError, markEdited) => {
     const find = (selector) => section.querySelector(selector);
     const grid = find('[data-sheet]');
     const scroll = find('[data-sheet-scroll]');
@@ -117,6 +117,7 @@
     }
 
     function remember(restore, row, column) {
+      markEdited();
       undoStack.push({ restore, row, column });
       if (undoStack.length > 50) undoStack.shift();
       keyboardUndoArmed = true;
@@ -127,6 +128,7 @@
       const action = undoStack.pop();
       if (!action) return;
       action.restore();
+      markEdited();
       keyboardUndoArmed = Boolean(undoStack.length);
       repaint(action.row, action.column);
       updateActions();
@@ -256,18 +258,33 @@
       const width = records.reduce((max, cells) => Math.max(max, cells.length), 0);
       if (width < 2 && records.length < 2) return;
       event.preventDefault();
-      keyboardUndoArmed = false;
       const firstRow = Number(target.dataset.sheetRow);
       const firstColumn = Number(target.dataset.sheetColumn);
+      const previousWidth = sheet.headers.length;
+      const previousHeight = sheet.rows.length;
+      const previousCells = records.map((cells, index) => {
+        const row = firstRow + index;
+        const source = row === -1 ? sheet.headers : sheet.rows[row];
+        return source?.slice(firstColumn, firstColumn + cells.length);
+      });
+      remember(() => {
+        sheet.rows.length = previousHeight;
+        sheet.headers.length = previousWidth;
+        for (const row of sheet.rows) row.length = previousWidth;
+        previousCells.forEach((cells, index) => {
+          const row = firstRow + index;
+          const destination = row === -1 ? sheet.headers : sheet.rows[row];
+          cells?.forEach((value, offset) => { destination[firstColumn + offset] = value; });
+        });
+        if (sheet.copyColumn >= previousWidth) sheet.copyColumn = undefined;
+      }, firstRow, firstColumn);
       expand(firstRow + records.length, firstColumn + width);
       records.forEach((cells, index) => {
         const row = firstRow + index;
         const destination = row === -1 ? sheet.headers : sheet.rows[row];
         cells.forEach((value, subcolumn) => { destination[firstColumn + subcolumn] = value; });
       });
-      render();
-      focus(firstRow, firstColumn);
-      setError();
+      repaint(firstRow, firstColumn);
     });
 
     function value() {

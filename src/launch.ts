@@ -4,21 +4,23 @@ import { chmod, mkdtemp, rmdir, unlink, writeFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 
-type LaunchMode = "search" | "add";
+type LaunchMode = "search" | "add" | "clipboard";
 
-async function selection() {
-  try {
-    const files = await getSelectedFinderItems();
-    if (files.length) return { path: files[0].path };
-  } catch {
-    // Finder is not frontmost.
+async function selection(origin?: string) {
+  // Tinycast can return a selection from a background Finder window.
+  if (origin === "com.apple.finder") {
+    const files = await getSelectedFinderItems().catch(() => []);
+    if (files.length > 1) return { captureIssue: "multipleFiles" };
+    if (files[0]?.path) return { path: files[0].path };
   }
 
   try {
-    return { text: await getSelectedText() };
-  } catch {
-    return {};
+    const text = await getSelectedText();
+    if (text?.trim()) return { text };
+  } catch (error) {
+    if (/accessibility|辅助功能/i.test(String(error))) return { captureIssue: "selectionPermission" };
   }
+  return { captureIssue: "noSelection" };
 }
 
 function launchHelper(application: string, request: string): Promise<void> {
@@ -37,7 +39,7 @@ export async function launch(mode: LaunchMode) {
   let requestPath: string | undefined;
   try {
     const origin = await getFrontmostApplication().catch(() => undefined);
-    const captured = mode === "add" ? await selection() : {};
+    const captured = mode === "add" ? await selection(origin?.bundleId) : {};
     const directory = await mkdtemp(join(tmpdir(), "quick-info-"));
     requestDirectory = directory;
     await chmod(directory, 0o700);

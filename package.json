@@ -1,7 +1,7 @@
 {
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "quick-info-library",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "title": "On Tap · 轻记",
   "description": "Save text, links, images, tables, and Markdown. Search and copy what you reuse with a shortcut.",
   "icon": "icon.png",
@@ -42,6 +42,22 @@
         "快速加入",
         "选区",
         "收藏",
+        "轻记"
+      ]
+    },
+    {
+      "name": "quick-add-clipboard",
+      "title": "Quick Add Clipboard · 快速加入剪贴板",
+      "subtitle": "On Tap",
+      "description": "Review and save text, a link, or an image copied to the clipboard.",
+      "mode": "no-view",
+      "keywords": [
+        "clipboard",
+        "history",
+        "capture",
+        "剪贴板",
+        "剪切板",
+        "历史",
         "轻记"
       ]
     }

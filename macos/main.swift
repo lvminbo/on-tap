@@ -12,15 +12,19 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     private var web: WKWebView!
     private var webRoot: URL!
     private var loaded = false
-    private var requested: LaunchRequest?
+    private var requested: (launch: LaunchRequest, clipboardRevision: Int?)?
     private var previousApp: NSRunningApplication?
     private var panelOpen = false
     private var panelWasShown = false
     private var resumeDraftOnSearch = false
     private var showingModal = false
+    private var editing = false
     private var outsideClickMonitor: Any?
-    private var copyToast: NSPanel?
+    private var feedbackPanel: NSPanel?
     private var drafts: [UUID: PendingImage] = [:]
+    private var tinycast: URL? {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.abueammar.tinycast")
+    }
 
     private var language: String {
         Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") == true ? "zh" : "en"
@@ -88,7 +92,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             let url = URL(fileURLWithPath: filename)
             if url.pathExtension.lowercased() == "qilrequest" {
                 guard let request = try? JSONDecoder().decode(LaunchRequest.self, from: Data(contentsOf: url)),
-                      request.version == 1, ["search", "add"].contains(request.mode) else { continue }
+                      request.version == 1, ["search", "add", "clipboard"].contains(request.mode) else { continue }
                 let parent = url.deletingLastPathComponent()
                 if url.lastPathComponent == "launch.qilrequest", parent.lastPathComponent.hasPrefix("quick-info-"),
                    parent.deletingLastPathComponent().resolvingSymlinksInPath().path == FileManager.default.temporaryDirectory.resolvingSymlinksInPath().path {
@@ -142,7 +146,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
                   front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousApp = front
         }
-        requested = request
+        requested = (request, request.mode == "clipboard" ? NSPasteboard.general.changeCount : nil)
         guard panel != nil else { return }
         showPanel()
         deliver()
@@ -151,9 +155,9 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     private func showPanel() {
         panelWasShown = true
         panelOpen = true
-        copyToast?.orderOut(nil)
-        copyToast = nil
-        switch requested?.appearance {
+        feedbackPanel?.orderOut(nil)
+        feedbackPanel = nil
+        switch requested?.launch.appearance {
         case "dark": panel.appearance = NSAppearance(named: .darkAqua)
         case "light": panel.appearance = NSAppearance(named: .aqua)
         default: panel.appearance = nil
@@ -167,12 +171,16 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         panel.makeFirstResponder(web)
         if outsideClickMonitor == nil {
             outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
-                [weak self] _ in self?.dismissUnfocusedPanel()
+                [weak self] _ in
+                guard let self, !self.editing || self.panel.isKeyWindow else { return }
+                self.dismissUnfocusedPanel()
             }
         }
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        // Tinycast takes keyboard focus without deactivating the app it will paste into.
+        if editing && NSApp.isActive { return }
         dismissUnfocusedPanel()
     }
 
@@ -185,7 +193,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         closePanel(restoreFocus: false)
     }
 
-    private func closePanel(restoreFocus: Bool = true, copied: Bool = false) {
+    private func closePanel(restoreFocus: Bool = true, feedback: String? = nil) {
         let screen = panel.screen ?? NSScreen.main
         if panelOpen {
             panelOpen = false
@@ -196,16 +204,16 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             }
             panel.orderOut(nil)
             if restoreFocus {
-                if !copied { NSApp.hide(nil) }
+                if feedback == nil { NSApp.hide(nil) }
                 _ = previousApp?.activate()
             }
             previousApp = nil
         }
-        if copied, let screen { showCopyToast(on: screen) }
+        if let feedback, let screen { showToast(feedback, on: screen) }
     }
 
-    private func showCopyToast(on screen: NSScreen) {
-        copyToast?.orderOut(nil)
+    private func showToast(_ message: String, on screen: NSScreen) {
+        feedbackPanel?.orderOut(nil)
         let visibleFrame = screen.visibleFrame
         let frame = NSRect(x: visibleFrame.midX - 55, y: visibleFrame.minY + 44, width: 110, height: 38)
         let toast = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -225,7 +233,7 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         background.wantsLayer = true
         background.layer?.cornerRadius = 12
         background.layer?.masksToBounds = true
-        let label = NSTextField(labelWithString: localized("Copied", "已复制"))
+        let label = NSTextField(labelWithString: message)
         label.font = .systemFont(ofSize: 13, weight: .semibold)
         label.translatesAutoresizingMaskIntoConstraints = false
         background.addSubview(label)
@@ -234,12 +242,12 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             label.centerYAnchor.constraint(equalTo: background.centerYAnchor),
         ])
         toast.contentView = background
-        copyToast = toast
+        feedbackPanel = toast
         toast.orderFrontRegardless()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self, weak toast] in
-            guard let self, let toast, self.copyToast === toast else { return }
+            guard let self, let toast, self.feedbackPanel === toast else { return }
             toast.orderOut(nil)
-            self.copyToast = nil
+            self.feedbackPanel = nil
         }
     }
 
@@ -250,20 +258,32 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
     }
 
     private func deliver() {
-        guard loaded, let request = requested else { return }
+        guard loaded, let (request, clipboardRevision) = requested else { return }
         requested = nil
         var payload: [String: Any] = [
             "mode": request.mode, "language": language,
+            "hasHistory": tinycast != nil,
             "resumeDraft": resumeDraftOnSearch && request.mode == "search",
         ]
         resumeDraftOnSearch = false
-        if let text = request.text { payload["text"] = text }
-        if let path = request.path {
-            do {
+        do {
+            if let clipboardRevision {
+                if clipboardRevision != NSPasteboard.general.changeCount {
+                    payload["importError"] = "clipboardChanged"
+                } else if let imported = try pasteboardContent() {
+                    payload["imported"] = imported
+                } else {
+                    payload["importError"] = "noClipboard"
+                }
+            } else if let path = request.path {
                 payload["imported"] = try readFile(URL(fileURLWithPath: path))
-            } catch {
-                payload["importError"] = (error as? LibraryError ?? .cannotRead).rawValue
+            } else if let text = request.text {
+                payload["text"] = text
+            } else if request.mode == "add" {
+                payload["importError"] = request.captureIssue ?? "noSelection"
             }
+        } catch {
+            payload["importError"] = (error as? LibraryError ?? .cannotRead).rawValue
         }
         Task {
             do {
@@ -284,7 +304,9 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         loaded = false
-        requested = LaunchRequest(mode: "search")
+        drafts.removeAll()
+        editing = false
+        if requested == nil { requested = (LaunchRequest(mode: "search"), nil) }
         webView.loadFileURL(webRoot.appendingPathComponent("index.html"), allowingReadAccessTo: webRoot)
     }
 
@@ -328,6 +350,20 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             replyHandler(["ok": false, "error": LibraryError.invalidRequest.rawValue], nil)
             return
         }
+        if action == "openHistory" {
+            guard editing, panelOpen, let app = tinycast,
+                  let url = URL(string: "tinycast://command/clipboard-history") else {
+                replyHandler(["ok": false, "error": "historyUnavailable"], nil)
+                return
+            }
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            NSWorkspace.shared.open([url], withApplicationAt: app, configuration: configuration) { _, error in
+                if error != nil { replyHandler(["ok": false, "error": "historyUnavailable"], nil) }
+                else { replyHandler(["ok": true], nil) }
+            }
+            return
+        }
         do {
             let value = try perform(action, data: data)
             replyHandler(["ok": true, "value": value ?? NSNull()], nil)
@@ -339,6 +375,8 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
 
     private func perform(_ action: String, data: [String: Any]) throws -> Any? {
         switch action {
+        case "editing":
+            editing = data["active"] as? Bool == true
         case "load":
             return try object(store.load().entries)
         case "save":
@@ -368,12 +406,19 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
             let board = NSPasteboard.general
             if data["previousCopy"] as? Int != board.changeCount { try copy(data, to: board) }
             if data["close"] as? Bool == true {
-                DispatchQueue.main.async { [weak self] in self?.closePanel(copied: true) }
+                let message = localized("Copied", "已复制")
+                DispatchQueue.main.async { [weak self] in self?.closePanel(feedback: message) }
             }
             return board.changeCount
         case "open":
             guard let link = data["url"] as? String, let url = LibraryStore.webURL(link) else { throw LibraryError.invalidLink }
             NSWorkspace.shared.open(url)
+        case "confirmReplace":
+            let alert = NSAlert()
+            alert.messageText = localized("Replace your unsaved edits?", "要替换尚未保存的修改吗？")
+            alert.addButton(withTitle: localized("Keep editing", "继续编辑"))
+            alert.addButton(withTitle: localized("Discard and open new content", "放弃修改并打开新内容"))
+            return runModal { alert.runModal() } == .alertSecondButtonReturn
         case "confirmDelete":
             let alert = NSAlert()
             alert.messageText = localized("Delete this item?", "删除这项资料？")
@@ -384,7 +429,8 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         case "resize":
             if let height = data["height"] as? Double { resize(height) }
         case "close":
-            DispatchQueue.main.async { [weak self] in self?.closePanel() }
+            let message = data["saved"] as? Bool == true ? localized("Saved", "已保存") : nil
+            DispatchQueue.main.async { [weak self] in self?.closePanel(feedback: message) }
         default:
             throw LibraryError.invalidRequest
         }
@@ -422,8 +468,11 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         guard metadata.isRegularFile == true else { throw LibraryError.cannotRead }
         let type = url.pathExtension.lowercased()
         let name = url.deletingPathExtension().lastPathComponent
+        let isImage = metadata.contentType?.conforms(to: .image) == true
+        guard isImage || metadata.contentType?.conforms(to: .text) == true ||
+              ["md", "markdown", "csv", "tsv"].contains(type) else { throw LibraryError.cannotRead }
         let bytes = try Data(contentsOf: url, options: [.mappedIfSafe])
-        if metadata.contentType?.conforms(to: .image) == true {
+        if isImage {
             return try stage(bytes, name: name)
         }
         let text = String(data: bytes, encoding: .utf8) ?? String(data: bytes, encoding: .utf16)
@@ -434,7 +483,6 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         case "csv", "tsv":
             return ["type": "table", "title": name, "body": text]
         default:
-            guard metadata.contentType?.conforms(to: .text) == true else { throw LibraryError.cannotRead }
             return ["type": "text", "title": name, "body": text]
         }
     }
@@ -450,7 +498,8 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         if let bytes = board.data(forType: .png) ?? board.data(forType: .tiff) {
             return try stage(bytes, name: localized("Clipboard image", "剪贴板图片"))
         }
-        if let text = board.string(forType: .string) {
+        if let text = board.string(forType: .string) ?? board.string(forType: .URL),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return ["type": LibraryStore.webURL(text.trimmingCharacters(in: .whitespacesAndNewlines)) == nil ? "text" : "link",
                     "body": text]
         }

@@ -35,6 +35,7 @@ struct LaunchRequest: Codable {
     var origin: String?
     var path: String?
     var text: String?
+    var captureIssue: String?
 }
 
 struct PendingImage {

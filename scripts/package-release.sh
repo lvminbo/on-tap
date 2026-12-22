@@ -38,6 +38,8 @@ pnpm exec ray build --exit-on-error --non-interactive -e dist --output "$built"
 
 mkdir -p "$staged/Raycast/scripts" "$staged/Raycast/assets" "$staged/Tinycast/assets"
 cp README.md LICENSE 'Install Raycast.command' "$staged/"
+mkdir -p "$staged/docs"
+cp docs/on-tap-demo.gif "$staged/docs/"
 cp package.json pnpm-lock.yaml tsconfig.json "$staged/Raycast/"
 cp scripts/build-helper.sh "$staged/Raycast/scripts/"
 for folder in macos src web; do
