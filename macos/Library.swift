@@ -50,6 +50,7 @@ struct PendingImage {
 
 enum LibraryError: String, Error {
     case invalidRequest, cannotRead, cannotSave, imageUnreadable, imageMissing, invalidLink, invalidTable, invalidEntry, clipboardFailed
+    case clipboardChanged
 }
 
 struct DuplicateLibraryEntry: Error {

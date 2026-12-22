@@ -22,6 +22,8 @@ staged="$temporary/$package"
 app="assets/On Tap.app"
 
 pnpm run build:helper
+pnpm exec ray build --exit-on-error --non-interactive -e dist --output "$built"
+node checks/capture.cjs "$built"
 if [[ -n "$notary_profile" ]]; then
   submission="$temporary/$package-notarization.zip"
   result="$temporary/notary-result.json"
@@ -34,8 +36,6 @@ if [[ -n "$notary_profile" ]]; then
   xcrun stapler staple "$app"
   xcrun stapler validate "$app"
 fi
-pnpm exec ray build --exit-on-error --non-interactive -e dist --output "$built"
-
 mkdir -p "$staged/Raycast/scripts" "$staged/Raycast/assets" "$staged/Tinycast/assets"
 cp README.md LICENSE 'Install Raycast.command' "$staged/"
 mkdir -p "$staged/docs"

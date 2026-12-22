@@ -245,21 +245,25 @@
       }
     });
 
-    grid.addEventListener('paste', (event) => {
-      const { target } = event;
-      const text = event.clipboardData?.getData('text/plain');
-      if (target.dataset.sheetRow === undefined || !text?.includes('\t')) return;
-      let records;
-      try { records = parseDelimited(text, '\t'); } catch {
-        event.preventDefault();
-        setError(t('invalidTable'));
-        return;
-      }
+    function pasteCells(target, text, fromButton = false) {
+      if (target.dataset.sheetRow === undefined || !text) return false;
+      const tabular = text.includes('\t');
+      if (!tabular && !(fromButton && /[\r\n]/.test(text))) return false;
+      const records = parseDelimited(text, tabular ? '\t' : ',');
       const width = records.reduce((max, cells) => Math.max(max, cells.length), 0);
-      if (width < 2 && records.length < 2) return;
-      event.preventDefault();
+      if (width < 2 && records.length < 2) return false;
+      if (!tabular && (records.length < 2 || records.some(row => row.length !== width))) return false;
       const firstRow = Number(target.dataset.sheetRow);
       const firstColumn = Number(target.dataset.sheetColumn);
+      // A one-column paste into a fresh sheet should not leave a required blank header.
+      if (firstRow === -1 && firstColumn === 0 && width === 1 && sheet.headers.length === 2 &&
+          sheet.rows.length === 1 && !sheet.headers.some(Boolean) && !sheet.rows[0].some(Boolean)) {
+        const previous = sheet;
+        remember(() => { sheet = previous; }, firstRow, firstColumn);
+        sheet = { headers: records[0], rows: records.slice(1), copyColumn: 0 };
+        repaint(firstRow, firstColumn);
+        return true;
+      }
       const previousWidth = sheet.headers.length;
       const previousHeight = sheet.rows.length;
       const previousCells = records.map((cells, index) => {
@@ -285,6 +289,16 @@
         cells.forEach((value, subcolumn) => { destination[firstColumn + subcolumn] = value; });
       });
       repaint(firstRow, firstColumn);
+      return true;
+    }
+
+    grid.addEventListener('paste', (event) => {
+      try {
+        if (pasteCells(event.target, event.clipboardData?.getData('text/plain'))) event.preventDefault();
+      } catch {
+        event.preventDefault();
+        setError(t('invalidTable'));
+      }
     });
 
     function value() {
@@ -297,6 +311,6 @@
       return { headers, rows: sheet.rows, copyColumn: tableCopyColumn(headers, sheet.copyColumn) };
     }
 
-    return { load, focus, value };
+    return { load, focus, value, pasteCells };
   };
 })();

@@ -401,7 +401,8 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         case "pick":
             return try pickFile(imageOnly: data["imageOnly"] as? Bool == true)
         case "paste":
-            return try pasteboardContent()
+            return try pasteboardContent(preferText: data["preferText"] as? Bool == true,
+                                         imageOnly: data["imageOnly"] as? Bool == true)
         case "copy":
             let board = NSPasteboard.general
             if data["previousCopy"] as? Int != board.changeCount { try copy(data, to: board) }
@@ -493,17 +494,23 @@ final class PanelApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavig
         return ["type": "image", "title": name, "image": image.payload]
     }
 
-    private func pasteboardContent() throws -> [String: Any]? {
+    private func pasteboardContent(preferText: Bool = false, imageOnly: Bool = false) throws -> [String: Any]? {
         let board = NSPasteboard.general
+        let revision = board.changeCount
+        func textContent() throws -> [String: Any]? {
+            guard let text = board.string(forType: .string) ?? board.string(forType: .URL) else { return nil }
+            guard board.changeCount == revision else { throw LibraryError.clipboardChanged }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return ["type": LibraryStore.webURL(trimmed) == nil ? "text" : "link", "body": text]
+        }
+        if preferText && !imageOnly, let content = try textContent() { return content }
         if let bytes = board.data(forType: .png) ?? board.data(forType: .tiff) {
+            guard board.changeCount == revision else { throw LibraryError.clipboardChanged }
             return try stage(bytes, name: localized("Clipboard image", "剪贴板图片"))
         }
-        if let text = board.string(forType: .string) ?? board.string(forType: .URL),
-           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return ["type": LibraryStore.webURL(text.trimmingCharacters(in: .whitespacesAndNewlines)) == nil ? "text" : "link",
-                    "body": text]
-        }
-        return nil
+        if imageOnly || preferText { return nil }
+        return try textContent()
     }
 
     private func copy(_ data: [String: Any], to board: NSPasteboard) throws {

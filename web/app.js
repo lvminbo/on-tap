@@ -12,6 +12,7 @@
   const fieldCopies = new WeakMap();
   const editor = find('[data-editor]');
   const historyButton = find('[data-action="open-history"]');
+  const clipboardButton = find('[data-action="read-clipboard"]');
   const workspace = find('.qil-workspace');
   const form = find('[data-form]');
   const duplicatePrompt = find('[data-duplicate]');
@@ -326,7 +327,7 @@
 
   function markEdited() {
     if (!draft) return;
-    draft.dirty = true;
+    draft.revision++;
     clearDuplicate();
     editorError();
   }
@@ -337,7 +338,7 @@
       entry: item,
       image: item?.image ? { id: item.image, name: item.title } : null,
       suggestedTitle: item ? null : firstLine(selection),
-      dirty: false,
+      revision: 0,
       typeChosen: Boolean(item),
     };
     clearDuplicate();
@@ -362,6 +363,13 @@
     else fields.body.focus();
   }
 
+  function focusPasteTarget() {
+    const target = draft.pasteTarget;
+    if (target?.isConnected && target.getClientRects().length) target.focus();
+    else focusContent();
+    return document.activeElement;
+  }
+
   async function discardImage(image) {
     if (image?.temporary) await native('discardImage', { id: image.id });
   }
@@ -378,15 +386,14 @@
     await discardImage(old.image);
   }
 
-  async function applyImport(imported, preserveType = false, destination = draft) {
+  async function applyImport(imported, destination = draft) {
     if (!imported) return;
     if (!draft || destination !== draft) {
       await discardImage(imported.image && { ...imported.image, temporary: true });
       return;
     }
     clearDuplicate();
-    const fallback = fields.type.value;
-    const type = preserveType && !imported.image && ['table', 'markdown'].includes(fallback) ? fallback : imported.type;
+    const type = imported.type;
     const content = imported.body ?? '';
     const table = type === 'table' ? parseTable(content) : null;
     const previousImage = draft.image;
@@ -402,11 +409,59 @@
     if (imported.image) await discardImage(previousImage);
   }
 
-  async function importContent(action, options) {
+  function pasteText(target, text) {
+    if (target === richEditor?.view.dom) {
+      richEditor.view.pasteText(text);
+      return;
+    }
+    const { selectionStart: start, selectionEnd: end } = target;
+    if (target.dataset.sheetRow !== undefined) {
+      if (tableEditor.pasteCells(target, text, true)) {
+        if (!fields.title.value.trim()) suggestTitle(firstLine(text));
+        return;
+      }
+    } else if (target !== fields.title && target !== fields.body) {
+      throw new Error('invalidRequest');
+    }
+    if (target.tagName === 'INPUT') text = text.replace(/[\r\n]+/g, ' ');
+    if (target.maxLength >= 0 && target.value.length - (end - start) + text.length > target.maxLength) {
+      throw new Error('titleTooLong');
+    }
+    target.setRangeText(text, start, end, 'end');
+    target.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }));
+  }
+
+  function acceptsImage() {
+    return fields.type.value === 'image' ||
+      (fields.type.value === 'text' && !fields.body.value && !draft.entry);
+  }
+
+  async function fillFromClipboard(imageOnly = false) {
+    if (!draft || form.inert) return;
     const destination = draft;
-    const imported = await native(action, options);
-    if (!imported && action === 'paste' && draft === destination) return editorError(t('noClipboard'));
-    await applyImport(imported, action === 'paste', destination);
+    const target = focusPasteTarget();
+    const revision = draft.revision;
+    const imported = await native('paste', { preferText: !imageOnly && fields.type.value !== 'image', imageOnly });
+    if (draft !== destination || revision !== draft.revision || target !== document.activeElement || form.inert) {
+      if (imported?.image) await discardImage({ ...imported.image, temporary: true });
+      return;
+    }
+    if (!imported) return editorError(t(imageOnly ? 'clipboardChanged' : 'noClipboard'));
+    if (imported.image && !acceptsImage()) {
+      await discardImage({ ...imported.image, temporary: true });
+      return editorError(t('imageTarget'));
+    }
+    // A blank Markdown editor should parse the full source including headings.
+    const blankMarkdown = target === richEditor?.view.dom && richEditor.isEmpty;
+    if (!imported.image && !blankMarkdown) return pasteText(target, imported.body);
+    await applyImport(blankMarkdown ? { ...imported, type: 'markdown' } : imported, destination);
+    if (draft === destination) markEdited();
+  }
+
+  async function importFile(options) {
+    const destination = draft;
+    const imported = await native('pick', options);
+    await applyImport(imported, destination);
     if (imported && draft === destination) markEdited();
   }
 
@@ -508,13 +563,12 @@
     'save-duplicate': () => save(true),
     'copy-current': copyCurrent,
     'copy-match': copyMatch,
-    'pick-file': () => importContent('pick'),
-    'pick-image': () => importContent('pick', { imageOnly: true }),
-    'read-clipboard': () => importContent('paste'),
+    'pick-file': () => importFile(),
+    'pick-image': () => importFile({ imageOnly: true }),
+    'read-clipboard': () => fillFromClipboard(),
     'open-history': async () => {
-      const target = draft?.pasteTarget;
-      if (target?.isConnected && target.getClientRects().length) target.focus();
-      else focusContent();
+      if (!draft || form.inert) return;
+      focusPasteTarget();
       await native('openHistory');
     },
     'open-link': () => native('open', { url: selected().body }),
@@ -576,7 +630,9 @@
   }
 
   search.addEventListener('input', updateQuery);
-  historyButton.addEventListener('mousedown', (event) => event.preventDefault());
+  for (const button of [historyButton, clipboardButton]) {
+    button.addEventListener('mousedown', (event) => event.preventDefault());
+  }
   form.addEventListener('focusin', ({ target }) => {
     if (draft && target.matches('input, textarea, [contenteditable="true"]')) draft.pasteTarget = target;
   });
@@ -597,13 +653,11 @@
   });
   form.addEventListener('submit', (event) => { event.preventDefault(); save().catch(report); });
   form.addEventListener('paste', (event) => {
-    if (!draft || fields.type.value === 'markdown' || event.clipboardData?.getData('text/plain') ||
+    if (!draft || event.clipboardData?.getData('text/plain') ||
         !Array.from(event.clipboardData?.items ?? []).some((item) => item.type.startsWith('image/'))) return;
     event.preventDefault();
-    if (fields.type.value !== 'image' && (fields.type.value !== 'text' || fields.body.value || draft.entry)) {
-      return editorError(t('imageTarget'));
-    }
-    actions['read-clipboard']().catch(report);
+    if (!acceptsImage()) return editorError(t('imageTarget'));
+    fillFromClipboard(true).catch(report);
   }, { capture: true });
 
   root.addEventListener('keydown', (event) => {
@@ -638,11 +692,15 @@
       localize(request.language);
       historyButton.hidden = !request.hasHistory;
       if (request.resumeDraft && draft) {
-        if (editor.contains(document.activeElement)) document.activeElement.focus();
-        else focusContent();
+        focusPasteTarget();
         return;
       }
-      if (draft?.dirty && !(await native('confirmReplace'))) {
+      if (draft?.revision && request.importError && !request.imported && !request.text) {
+        editorError(t(request.importError));
+        focusPasteTarget();
+        return;
+      }
+      if (draft?.revision && !(await native('confirmReplace'))) {
         if (request.imported?.image) await discardImage({ ...request.imported.image, temporary: true });
         return;
       }

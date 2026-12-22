@@ -32,10 +32,11 @@ Raycast 的本地安装方式见 [Raycast 开发文档](https://developers.rayca
 ## 使用
 
 - **搜索轻记** 支持标题、正文和表格字段模糊搜索，也可以组合输入表名、列名和值，例如「开发账号 App ID 小林」。方向键切换条目，回车复制默认列。明确命中一个字段时，可按 `⌥↵` 复制底部提示的字段。双击标题复制整项，双击表格字段复制该值。
-- **快速加入选区** 在浏览器或其他 App 里选中文字，按快捷键后修改并保存。在访达里可选中单个文件导入。若读不到选区，检查启动器的辅助功能权限，或复制后选择「从剪贴板填入」。
+- **快速加入选区** 在浏览器或其他 App 里选中文字，按快捷键后修改并保存。在访达里可选中单个文件导入。读取时如果切换了应用，轻记会提示重新选择。若读不到选区，可检查启动器的辅助功能权限，或复制后点「从剪贴板填入」。
 - **快速加入剪贴板** 复制一段文字、网址或图片后，按快捷键打开预览，确认后按 `⌘↵` 保存。遇到相同文本或网址时，可打开已有条目，也可选择仍然保存。
 - **从 Tinycast 历史粘贴** 在编辑器里选中要替换的文字，或把光标放到名称、正文、Markdown 或表格单元格中。点「剪贴板历史」或按 Tinycast 的历史快捷键，选择一条记录并执行「粘贴」（默认 `↵`）。想把历史记录单独保存为新条目，可以先在历史中执行「复制到剪贴板」（默认 `⌘↵`），再运行「快速加入剪贴板」。[Tinycast 剪贴板历史说明](https://tinycast.dev/docs/features/clipboard/)
-- **图片** 在快速加入里选择「图片」后，可选取文件或从剪贴板粘贴。
+- **从剪贴板填入** 选中要替换的文字或把光标放到插入位置，再点「从剪贴板填入」。例如，选中某个 User ID 后填入新值，其他字段保持原样。粘贴多行多列数据时，从当前单元格开始填入，按 ⌘Z 可撤销。
+- **图片** 在快速加入里选择「图片」后，可选取文件或从剪贴板粘贴。已有正文不会被误粘贴的图片覆盖。
 - **表格** 直接编辑表头和单元格，用「新增行」「新增列」扩充，或定位到单元格后使用「插入…」。插入或移除行列、粘贴多格数据后，可按 `⌘Z` 或点「撤销表格操作」。支持导入 CSV、TSV，以及复制单元格、一个范围或整表。
 - **Markdown** 导入 `.md`，或创建 Markdown 条目，在同一个输入区域实时排版。复制时得到 Markdown 源文本。
 
@@ -75,7 +76,9 @@ On Tap saves text, links, images, tables, and Markdown for reuse. Open it with a
 
 [Watch the 7-second demo](docs/on-tap-demo.gif) to see how to find and copy a saved App ID.
 
-**Quick Add Selection** captures highlighted text from the current app or a single selected file in Finder. **Quick Add Clipboard** opens a draft from the current clipboard. Review the text, link, or image and press Command+Return to save.
+**Quick Add Selection** captures highlighted text from the current app or a single selected file in Finder. If the active app changes during capture, On Tap asks you to select the content again. **Quick Add Clipboard** opens a draft from the current clipboard. Review the text, link, or image and press Command+Return to save.
+
+**Use Clipboard** replaces selected text or inserts at the cursor. For example, select a User ID to replace just that value. Multi-cell data fills the table starting at the current cell. Press Command+Z to undo the paste. To replace existing text with an image, choose the Image type first.
 
 To paste into a field, put the cursor in the title, body, Markdown editor, or table cell. Click **Tinycast History** or use Tinycast’s history shortcut, then choose **Paste** (Return by default). To save a history item as a separate entry, choose **Copy to Clipboard** (Command+Return by default) and run **Quick Add Clipboard**. [Tinycast Clipboard History](https://tinycast.dev/docs/features/clipboard/)
 

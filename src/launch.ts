@@ -38,8 +38,16 @@ export async function launch(mode: LaunchMode) {
   let requestDirectory: string | undefined;
   let requestPath: string | undefined;
   try {
-    const origin = await getFrontmostApplication().catch(() => undefined);
-    const captured = mode === "add" ? await selection(origin?.bundleId) : {};
+    let origin = await getFrontmostApplication().catch(() => undefined);
+    let captured = mode === "add" ? await selection(origin?.bundleId) : {};
+    // Reading the selection can span a focus change (e.g. an Accessibility prompt).
+    if (mode === "add" && origin?.bundleId && !("captureIssue" in captured)) {
+      const current = await getFrontmostApplication().catch(() => undefined);
+      if (current?.bundleId && current.bundleId !== origin.bundleId) {
+        captured = { captureIssue: "selectionChanged" };
+        origin = current;
+      }
+    }
     const directory = await mkdtemp(join(tmpdir(), "quick-info-"));
     requestDirectory = directory;
     await chmod(directory, 0o700);
